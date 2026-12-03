@@ -24,6 +24,7 @@ export function getRazorpayConfigurationDiagnostics(
   keySecret: string | undefined,
   deploymentEnvironment: string,
   runtime: string,
+  deploymentCommit: string,
 ) {
   return {
     razorpayKeyIdPresent: Boolean(keyId?.trim()),
@@ -31,6 +32,7 @@ export function getRazorpayConfigurationDiagnostics(
     razorpayKeySecretPresent: Boolean(keySecret?.trim()),
     deploymentEnvironment,
     runtime,
+    deploymentCommit,
   }
 }
 

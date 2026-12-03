@@ -41,12 +41,13 @@ test('Razorpay configuration checks classify missing credentials and reject Live
   assert.doesNotMatch(JSON.stringify({ code: getRazorpayTestConfigurationErrorCode('rzp_test_valid123', '') }), /test-secret|valid123/)
 })
 
-test('production diagnostics expose only credential flags, environment, and runtime', () => {
+test('production diagnostics expose only credential flags, environment, runtime, and commit', () => {
   const diagnostics = getRazorpayConfigurationDiagnostics(
     'rzp_test_private-value',
     'private-secret-value',
     'production',
     'nodejs',
+    'commit-sha-123',
   )
 
   assert.deepEqual(diagnostics, {
@@ -55,22 +56,38 @@ test('production diagnostics expose only credential flags, environment, and runt
     razorpayKeySecretPresent: true,
     deploymentEnvironment: 'production',
     runtime: 'nodejs',
+    deploymentCommit: 'commit-sha-123',
   })
   assert.doesNotMatch(JSON.stringify(diagnostics), /private-value|private-secret-value/)
-  assert.deepEqual(getRazorpayConfigurationDiagnostics(undefined, undefined, 'production', 'nodejs'), {
+  assert.deepEqual(getRazorpayConfigurationDiagnostics(undefined, undefined, 'production', 'nodejs', 'unknown'), {
     razorpayKeyIdPresent: false,
     razorpayKeyIdHasTestPrefix: false,
     razorpayKeySecretPresent: false,
     deploymentEnvironment: 'production',
     runtime: 'nodejs',
+    deploymentCommit: 'unknown',
   })
 })
 
-test('checkout returns a safe actionable configuration code and logs only sanitized diagnostics', () => {
+test('checkout credential and diagnostic environment values are read at request time', () => {
+  const serverHelper = fs.readFileSync('lib/booking-payment-server.ts', 'utf8')
+  const credentialFunction = serverHelper.match(/export function getRazorpayTestCredentials\(\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
+  const diagnosticsFunction = serverHelper.match(/export function getRazorpayRuntimeDiagnostics\(\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
+
+  assert.match(credentialFunction, /process\.env\.RAZORPAY_KEY_ID/)
+  assert.match(credentialFunction, /process\.env\.RAZORPAY_KEY_SECRET/)
+  assert.match(diagnosticsFunction, /process\.env\.RAZORPAY_KEY_ID/)
+  assert.match(diagnosticsFunction, /process\.env\.RAZORPAY_KEY_SECRET/)
+  assert.match(diagnosticsFunction, /process\.env\.VERCEL_GIT_COMMIT_SHA/)
+})
+
+test('checkout returns a safe actionable configuration code and logs diagnostics server-side only', () => {
   const route = fs.readFileSync('app/api/bookings/payments/checkout/route.ts', 'utf8')
   assert.match(route, /export const runtime = 'nodejs'/)
   assert.match(route, /code: error\.code/)
+  assert.match(route, /console\.error\('\[booking-payment\] Razorpay configuration check failed'/)
   assert.match(route, /\.\.\.getRazorpayRuntimeDiagnostics\(\)/)
+  assert.doesNotMatch(route, /return NextResponse\.json\(\s*\{\s*\.\.\.getRazorpayRuntimeDiagnostics/)
   assert.doesNotMatch(route, /keySecret|Buffer\.from/)
 })
 
