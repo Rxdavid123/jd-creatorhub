@@ -31,7 +31,12 @@ export async function POST(request: Request) {
   const parsed = coursePayload(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   const { data, error } = await (await createClient()).from('courses').insert({ ...parsed.value, status: 'draft', owner_id: user.id }).select().single()
-  if (error) return NextResponse.json({ error: error.code === '23505' ? 'That slug is already in use.' : error.message }, { status: 400 })
+  if (error) {
+    if (error.code === '23514' && error.message.includes('platform_plan_limit_reached')) {
+      return NextResponse.json({ error: 'Your current course limit has been reached. Review plans at /dashboard/billing.' }, { status: 409 })
+    }
+    return NextResponse.json({ error: error.code === '23505' ? 'That slug is already in use.' : error.message }, { status: 400 })
+  }
   return NextResponse.json({ course: data }, { status: 201 })
 }
 

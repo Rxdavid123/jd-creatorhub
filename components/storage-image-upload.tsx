@@ -32,7 +32,7 @@ export function StorageImageUpload({ bucket, pathPrefix, value, label, onChange 
     const extension = file.name.split('.').pop()?.toLowerCase() || 'bin'
     const path = `${pathPrefix}/${userData.user.id}/${crypto.randomUUID()}.${extension}`
     const result = await client.storage.from(bucket).upload(path, file, { cacheControl: '3600', upsert: false, contentType: file.type })
-    if (result.error) setError('Upload failed. Check the storage bucket policies and try again.')
+    if (result.error) setError(result.error.message.includes('platform_storage_limit_reached') ? 'Your current storage limit has been reached. Review plans at /dashboard/billing.' : 'Upload failed. Check the storage bucket policies and try again.')
     else {
       const { data } = client.storage.from(bucket).getPublicUrl(result.data.path)
       onChange(data.publicUrl)

@@ -65,6 +65,12 @@ export async function POST(request: Request) {
     .single()
   if (error) {
     console.error('[v0] membership plan creation failed', { userId: context.user.id, code: error.code })
+    if (error.code === '23514' && error.message.includes('platform_feature_not_included')) {
+      return NextResponse.json({ error: 'Creator memberships are not included in your current plan. Review plans at /dashboard/billing.' }, { status: 409 })
+    }
+    if (error.code === '23514' && error.message.includes('platform_plan_limit_reached')) {
+      return NextResponse.json({ error: 'Your current membership-plan limit has been reached. Review plans at /dashboard/billing.' }, { status: 409 })
+    }
     return NextResponse.json({ error: 'Unable to create this membership plan.' }, { status: 500 })
   }
 
