@@ -4,7 +4,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'JD CreatorHub — Your creator business, one powerful platform',
-  description: 'Create your storefront, sell digital products, offer paid appointments, manage customers and grow your creator business from one place.',
+  description: 'Create your storefront, sell digital products, offer memberships and appointments, manage customers and grow your creator business from one place.',
   generator: 'v0.app',
   icons: {
     icon: [
@@ -39,7 +39,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className="bg-background">
       <body className="antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}

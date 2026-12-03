@@ -9,7 +9,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatMembershipPrice, type CreatorMembershipPlan } from '@/lib/membership-types'
 
-type PublicPlan = Pick<CreatorMembershipPlan, 'id' | 'name' | 'description' | 'benefits' | 'price_minor' | 'currency' | 'billing_interval'>
+export type PublicPlan = Pick<CreatorMembershipPlan, 'id' | 'name' | 'description' | 'benefits' | 'price_minor' | 'currency' | 'billing_interval'>
 
 type Props = {
   username: string
