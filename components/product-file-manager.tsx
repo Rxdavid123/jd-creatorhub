@@ -57,7 +57,7 @@ export function ProductFileManager({ productId }: { productId: string }) {
     const extension = file.name.includes('.') ? `.${file.name.split('.').pop()}` : ''
     const storagePath = `${userData.user.id}/${productId}/${crypto.randomUUID()}${extension}`
     const { error: uploadError } = await client.storage.from('product-files').upload(storagePath, file, { contentType: file.type, upsert: false })
-    if (uploadError) { setError('Unable to upload the private file. Check the storage policies and try again.'); setBusy(false); return }
+    if (uploadError) { setError(uploadError.message.includes('platform_storage_limit_reached') ? 'Your current storage limit has been reached. Review plans at /dashboard/billing.' : 'Unable to upload the private file. Check the storage policies and try again.'); setBusy(false); return }
     const { error: metadataError } = await client.from('product_files').insert({ product_id: productId, storage_path: storagePath, original_filename: file.name, mime_type: file.type, file_size_bytes: file.size })
     if (metadataError) {
       const { error: cleanupError } = await client.storage.from('product-files').remove([storagePath])
