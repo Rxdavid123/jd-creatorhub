@@ -18,6 +18,7 @@ export function getRazorpayRuntimeDiagnostics() {
     process.env.RAZORPAY_KEY_SECRET,
     process.env.VERCEL_ENV ?? 'unknown',
     process.env.NEXT_RUNTIME ?? 'nodejs',
+    process.env.VERCEL_GIT_COMMIT_SHA ?? 'unknown',
   )
 }
 
