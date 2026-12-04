@@ -16,6 +16,7 @@ const billingRoute = fs.readFileSync('app/api/platform/billing/route.ts', 'utf8'
 const planRoute = fs.readFileSync('app/api/platform/admin/plans/route.ts', 'utf8')
 const overviewRoute = fs.readFileSync('app/api/platform/admin/overview/route.ts', 'utf8')
 const reviewRoute = fs.readFileSync('app/api/platform/admin/requests/[id]/route.ts', 'utf8')
+const bootstrapScript = fs.readFileSync('scripts/platform-super-admin.mjs', 'utf8')
 
 const basePlan = {
   slug: 'free',
@@ -105,14 +106,26 @@ test('ordinary users cannot write paid subscriptions or private billing records'
   assert.match(migration, /request_platform_subscription_change/)
 })
 
-test('admin APIs enforce trusted authorization and never use service credentials', () => {
-  for (const source of [planRoute, overviewRoute, reviewRoute]) {
-    assert.match(source, /userCanManagePlatform\(user\)/)
+test('admin APIs enforce trusted authorization independently and never use service credentials', () => {
+  for (const [source, expectedChecks] of [[planRoute, 2], [overviewRoute, 1], [reviewRoute, 1]]) {
+    assert.equal([...source.matchAll(/userCanManagePlatform\(user\)/g)].length, expectedChecks)
     assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY|adminClient/)
   }
   assert.match(billingRoute, /request_platform_subscription_change/)
   assert.doesNotMatch(billingRoute, /from\('platform_subscriptions'\)\.insert|from\('platform_subscriptions'\)\.update/)
   assert.match(reviewRoute, /body\?\.status !== 'reviewed' && body\?\.status !== 'declined'/)
+})
+
+test('manual Super Admin bootstrap requires an explicit existing user and trusted app metadata', () => {
+  assert.match(bootstrapScript, /const \[action, userId, confirmation, \.\.\.extraArguments\] = process\.argv\.slice\(2\)/)
+  assert.match(bootstrapScript, /userIdPattern\.test\(userId \|\| ''\)/)
+  assert.match(bootstrapScript, /confirmation !== '--confirm'/)
+  assert.match(bootstrapScript, /process\.env\.SUPABASE_URL/)
+  assert.match(bootstrapScript, /process\.env\.SUPABASE_SERVICE_ROLE_KEY/)
+  assert.match(bootstrapScript, /auth\.admin\.getUserById\(userId\)/)
+  assert.match(bootstrapScript, /auth\.admin\.updateUserById\(userId, \{\s*app_metadata: nextAppMetadata/s)
+  assert.match(bootstrapScript, /auth\.admin\.getUserById\(userId\)[\s\S]*?Verified:/)
+  assert.doesNotMatch(bootstrapScript, /user_metadata|NEXT_PUBLIC_|app\/api\/|\bfetch\s*\(/)
 })
 
 test('pricing migration configures approved INR prices and exact resource limits', () => {
