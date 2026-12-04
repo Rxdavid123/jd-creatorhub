@@ -11,6 +11,7 @@ const {
 } = await import('../lib/platform-subscription-rules.ts')
 
 const migration = fs.readFileSync('supabase/migrations/20261204130000_platform_subscription_foundation.sql', 'utf8')
+const pricingMigration = fs.readFileSync('supabase/migrations/20261205110000_configure_platform_subscription_pricing_and_limits.sql', 'utf8')
 const billingRoute = fs.readFileSync('app/api/platform/billing/route.ts', 'utf8')
 const planRoute = fs.readFileSync('app/api/platform/admin/plans/route.ts', 'utf8')
 const overviewRoute = fs.readFileSync('app/api/platform/admin/overview/route.ts', 'utf8')
@@ -69,6 +70,8 @@ test('plan input validation preserves unset commercial prices and rejects invali
   assert.equal('value' in parsePlatformPlanInput({ ...basePlan, monthly_price_minor: -1 }), false)
   assert.equal('value' in parsePlatformPlanInput({ ...basePlan, slug: 'Paid Plan' }), false)
   assert.equal('value' in parsePlatformPlanInput({ ...basePlan, is_active: false }), false)
+  assert.equal('value' in parsePlatformPlanInput({ ...basePlan, monthly_price_minor: 1 }), false)
+  assert.equal('value' in parsePlatformPlanInput({ ...basePlan, yearly_price_minor: 1 }), false)
   assert.equal('value' in parsePlatformPlanInput({ ...basePlan, slug: 'starter', monthly_price_minor: null, yearly_price_minor: null }), true)
 })
 
@@ -110,4 +113,60 @@ test('admin APIs enforce trusted authorization and never use service credentials
   assert.match(billingRoute, /request_platform_subscription_change/)
   assert.doesNotMatch(billingRoute, /from\('platform_subscriptions'\)\.insert|from\('platform_subscriptions'\)\.update/)
   assert.match(reviewRoute, /body\?\.status !== 'reviewed' && body\?\.status !== 'declined'/)
+})
+
+test('pricing migration configures approved INR prices and exact resource limits', () => {
+  assert.match(pricingMigration, /\('free',\s*0::bigint,\s*0::bigint,\s*5::integer,\s*1::integer,\s*1::integer,\s*1::integer,\s*524288000::bigint\)/)
+  assert.match(pricingMigration, /\('starter',\s*49900::bigint,\s*499900::bigint,\s*25::integer,\s*5::integer,\s*5::integer,\s*3::integer,\s*5368709120::bigint\)/)
+  assert.match(pricingMigration, /\('professional',\s*99900::bigint,\s*999900::bigint,\s*100::integer,\s*25::integer,\s*20::integer,\s*10::integer,\s*26843545600::bigint\)/)
+  assert.match(pricingMigration, /\('business',\s*249900::bigint,\s*2499900::bigint,\s*null::integer,\s*null::integer,\s*null::integer,\s*null::integer,\s*107374182400::bigint\)/)
+  assert.match(pricingMigration, /currency = 'INR'/)
+})
+
+test('pricing migration updates existing rows only and protects the active Free plan', () => {
+  assert.match(pricingMigration, /update public\.platform_subscription_plans/i)
+  assert.doesNotMatch(pricingMigration, /insert into public\.platform_subscription_plans/i)
+  assert.match(pricingMigration, /platform_subscription_plan_catalog_mismatch/)
+  assert.match(pricingMigration, /platform_free_plan_must_remain_active_and_free/)
+  assert.match(pricingMigration, /platform_paid_plans_must_remain_active/)
+  assert.match(migration, /check \(slug <> 'free' or \(is_active = true and monthly_price_minor = 0 and yearly_price_minor = 0\)\)/)
+  assert.match(migration, /create trigger platform_free_plan_protected/)
+  assert.doesNotMatch(pricingMigration, /set\s+is_active\s*=/i)
+  assert.doesNotMatch(pricingMigration, /update public\.(platform_subscriptions|platform_billing_records)\b/i)
+  assert.doesNotMatch(pricingMigration, /razorpay|checkout/i)
+})
+
+test('unapproved feature flags are preserved without changing their current meaning', () => {
+  for (const flag of [
+    'storefront_custom_domain',
+    'storefront_analytics',
+    'storefront_remove_branding',
+    'memberships_enabled',
+    'membership_analytics',
+  ]) {
+    assert.doesNotMatch(pricingMigration, new RegExp(`\\b${flag}\\b`))
+  }
+  assert.match(migration, /if plan_row\.memberships_enabled is false/)
+})
+
+test('database quotas enforce resource and storage caps, with NULL meaning unlimited', () => {
+  for (const trigger of [
+    'products_platform_quota',
+    'courses_platform_quota',
+    'booking_services_platform_quota',
+    'creator_membership_plans_platform_quota',
+  ]) {
+    assert.match(migration, new RegExp(trigger))
+  }
+  assert.match(migration, /if resource_limit is not null and resource_usage >= resource_limit/)
+  assert.match(migration, /if plan_row\.max_storage_bytes is not null then/)
+  assert.match(migration, /if \(new\.metadata ->> 'size'\) ~ '\^\[0-9\]\+\$'/)
+  assert.equal(limitAllows(null, 100, 100), true)
+})
+
+test('platform subscriptions remain separate from creator membership plans', () => {
+  assert.match(migration, /create table public\.platform_subscriptions[\s\S]*?plan_id uuid not null references public\.platform_subscription_plans\(id\)/i)
+  assert.match(migration, /elsif tg_table_name = 'creator_membership_plans'[\s\S]*?resource_key := 'memberships'/)
+  assert.match(migration, /from public\.creator_membership_plans m/)
+  assert.doesNotMatch(pricingMigration, /create\s+table\s+public\.(platform_subscriptions|creator_memberships|creator_membership_plans)/i)
 })
