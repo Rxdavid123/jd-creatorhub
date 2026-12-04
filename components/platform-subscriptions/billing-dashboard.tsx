@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Check, CreditCard, ExternalLink, Loader2, ShieldCheck } from 'lucide-react'
+import { PlatformSubscriptionCheckoutScript, RazorpaySubscriptionCheckoutButton } from '@/components/platform-subscriptions/razorpay-subscription-checkout'
 import type { CreatorPlatformBillingOverview, PlatformChangeRequest, PlatformPlan } from '@/lib/platform-subscription-server'
 
 type Props = {
@@ -96,6 +97,23 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
   const currentSubscription = initial.currentSubscription
   const pendingRequest = requests.find(request => request.status === 'pending')
 
+  async function cancelSubscription() {
+    setError('')
+    setNotice('')
+    setBusy(true)
+    setBusyPlanId('cancel')
+    try {
+      const response = await fetch('/api/platform/subscriptions/cancel', { method: 'POST' })
+      const result = await response.json().catch(() => ({})) as { error?: string; ok?: boolean }
+      if (!response.ok || result.ok !== true) throw new Error(result.error || 'Unable to schedule cancellation.')
+      window.location.assign('/dashboard/billing?cancel=scheduled')
+    } catch (cancelError) {
+      setError(requestMessage(cancelError))
+      setBusy(false)
+      setBusyPlanId(null)
+    }
+  }
+
   async function submitRequest(changeType: 'plan_change' | 'cancel', targetPlan?: PlatformPlan) {
     setError('')
     setNotice('')
@@ -134,6 +152,7 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
   }
 
   return <main className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-6 lg:px-8">
+    <PlatformSubscriptionCheckoutScript />
     <div className="mx-auto flex max-w-6xl flex-col gap-7">
       <header>
         <Link href="/dashboard" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft aria-hidden="true" size={16} /> Dashboard</Link>
@@ -161,7 +180,7 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
               <h2 className="text-3xl font-semibold tracking-tight">{currentPlan.name}</h2>
               <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">{currentPlan.description || 'Your current CreatorHub platform subscription.'}</p>
             </div>
-            <p className="text-lg font-semibold">{currentPlan.monthly_price_minor === null ? 'Price not set' : moneyLabel(currentPlan.monthly_price_minor, currentPlan.currency)}<span className="ml-1 text-sm font-normal text-muted-foreground">/ month</span></p>
+            <p className="text-lg font-semibold">{currentSubscription?.billing_interval === 'yearly' ? moneyLabel(currentPlan.yearly_price_minor, currentPlan.currency) : currentPlan.monthly_price_minor === null ? 'Price not set' : moneyLabel(currentPlan.monthly_price_minor, currentPlan.currency)}<span className="ml-1 text-sm font-normal text-muted-foreground">/ {currentSubscription?.billing_interval === 'yearly' ? 'year' : 'month'}</span></p>
           </div>
           <div className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
             <div><p className="text-xs text-muted-foreground">Started</p><p className="mt-1 text-sm font-medium">{dateLabel(currentSubscription?.started_at)}</p></div>
@@ -188,7 +207,7 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
 
       <section>
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-          <div><h2 className="text-xl font-semibold tracking-tight">Compare plans</h2><p className="mt-1 text-sm text-muted-foreground">Requests are reviewed by CreatorHub. No checkout or immediate plan changes are available in this phase.</p></div>
+          <div><h2 className="text-xl font-semibold tracking-tight">Compare plans</h2><p className="mt-1 text-sm text-muted-foreground">Choose a monthly or yearly Test Mode subscription. Existing product, course, booking, and creator membership payments are separate.</p></div>
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {initial.plans.map(plan => {
@@ -206,11 +225,15 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
                 <PlanLimitLine label="Storage" limit={plan.max_storage_bytes} format="bytes" />
               </div>
               <FeatureList plan={plan} />
-              <div className="mt-auto pt-5">
-                <button type="button" disabled={isCurrent || busy || Boolean(pendingRequest)} onClick={() => void submitRequest('plan_change', plan)} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">
+              <div className="mt-auto flex flex-col gap-2 pt-5">
+                {currentPlan.slug === 'free' && !isCurrent && ((plan.monthly_price_minor ?? 0) > 0 || (plan.yearly_price_minor ?? 0) > 0) ? <>
+                  {typeof plan.monthly_price_minor === 'number' && plan.monthly_price_minor > 0 && <RazorpaySubscriptionCheckoutButton planId={plan.id} planName={plan.name} interval="monthly" priceLabel={`${moneyLabel(plan.monthly_price_minor, plan.currency)} / month`} disabled={busy || Boolean(pendingRequest)} />}
+                  {typeof plan.yearly_price_minor === 'number' && plan.yearly_price_minor > 0 && <RazorpaySubscriptionCheckoutButton planId={plan.id} planName={plan.name} interval="yearly" priceLabel={`${moneyLabel(plan.yearly_price_minor, plan.currency)} / year`} disabled={busy || Boolean(pendingRequest)} />}
+                  <p className="text-center text-xs leading-5 text-muted-foreground">Razorpay Test Mode · Plan changes after server-verified payment</p>
+                </> : <button type="button" disabled={isCurrent || busy || Boolean(pendingRequest)} onClick={() => void submitRequest('plan_change', plan)} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">
                   {busyPlanId === plan.id ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : isCurrent ? <Check aria-hidden="true" size={16} /> : null}
                   {isCurrent ? 'Current plan' : pendingRequest ? 'Request pending' : busyPlanId === plan.id ? 'Sending request' : plan.monthly_price_minor === null ? 'Request plan details' : 'Request plan change'}
-                </button>
+                </button>}
               </div>
             </article>
           })}
@@ -220,13 +243,15 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
       <section className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
         <article className="rounded-2xl border border-border bg-card p-5 sm:p-7">
           <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Billing history</h2><p className="mt-1 text-sm text-muted-foreground">Private records for your platform subscription.</p></div><CreditCard aria-hidden="true" size={18} className="text-muted-foreground" /></div>
-          {initial.billingHistory.length ? <div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="pb-3 pr-3 font-medium">Date</th><th className="pb-3 pr-3 font-medium">Reference</th><th className="pb-3 pr-3 font-medium">Status</th><th className="pb-3 text-right font-medium">Amount</th></tr></thead><tbody>{initial.billingHistory.map(record => <tr key={record.id} className="border-t border-border"><td className="py-3 pr-3">{dateLabel(record.created_at)}</td><td className="py-3 pr-3">{record.invoice_url ? <a className="underline underline-offset-2" href={record.invoice_url} target="_blank" rel="noreferrer">{record.invoice_reference || 'Invoice'}<span className="sr-only"> (opens in a new tab)</span></a> : record.invoice_reference || '—'}</td><td className="py-3 pr-3 capitalize">{record.status}</td><td className="py-3 text-right">{moneyLabel(record.amount_minor, record.currency)}</td></tr>)}</tbody></table></div> : <p className="mt-5 rounded-lg bg-muted p-4 text-sm leading-6 text-muted-foreground">No platform billing records yet. This area is ready for future billing integration; existing customer purchases are separate.</p>}
+          {initial.billingHistory.length ? <div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="pb-3 pr-3 font-medium">Date</th><th className="pb-3 pr-3 font-medium">Reference</th><th className="pb-3 pr-3 font-medium">Status</th><th className="pb-3 text-right font-medium">Amount</th></tr></thead><tbody>{initial.billingHistory.map(record => <tr key={record.id} className="border-t border-border"><td className="py-3 pr-3">{dateLabel(record.created_at)}</td><td className="py-3 pr-3">{record.invoice_url ? <a className="underline underline-offset-2" href={record.invoice_url} target="_blank" rel="noreferrer">{record.invoice_reference || 'Invoice'}<span className="sr-only"> (opens in a new tab)</span></a> : record.invoice_reference || '—'}</td><td className="py-3 pr-3 capitalize">{record.status}</td><td className="py-3 text-right">{moneyLabel(record.amount_minor, record.currency)}</td></tr>)}</tbody></table></div> : <p className="mt-5 rounded-lg bg-muted p-4 text-sm leading-6 text-muted-foreground">Verified platform subscription charges will appear here. Customer purchases and creator memberships remain separate.</p>}
         </article>
 
         <article className="rounded-2xl border border-border bg-card p-5 sm:p-7">
           <h2 className="text-lg font-semibold">Cancellation information</h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">Plan changes and cancellations are submitted for review. This screen does not charge, refund, activate, or cancel a subscription automatically.</p>
-          {currentPlan.slug !== 'free' && <button type="button" disabled={busy || Boolean(pendingRequest)} onClick={() => void submitRequest('cancel')} className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">{busyPlanId === 'cancel' ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : null}{pendingRequest ? 'Request pending' : 'Request cancellation'}</button>}
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">Razorpay cancellations are scheduled for the end of the current paid period. Your current plan remains available until then; the Free plan is preserved unless a verified payment activates a paid plan.</p>
+          {currentPlan.slug !== 'free' && currentSubscription?.billing_provider === 'razorpay' && currentSubscription.cancel_at_period_end && <p role="status" className="mt-5 rounded-lg bg-muted px-4 py-3 text-sm">Cancellation is scheduled for {dateLabel(currentSubscription.current_period_end)}.</p>}
+          {currentPlan.slug !== 'free' && currentSubscription?.billing_provider === 'razorpay' && !currentSubscription.cancel_at_period_end && <button type="button" disabled={busy} onClick={() => void cancelSubscription()} className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">{busyPlanId === 'cancel' ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : null}{busyPlanId === 'cancel' ? 'Scheduling cancellation…' : 'Cancel at period end'}</button>}
+          {currentPlan.slug !== 'free' && currentSubscription?.billing_provider !== 'razorpay' && <button type="button" disabled={busy || Boolean(pendingRequest)} onClick={() => void submitRequest('cancel')} className="mt-5 inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">{busyPlanId === 'cancel' ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : null}{pendingRequest ? 'Request pending' : 'Request cancellation'}</button>}
           {currentPlan.slug === 'free' && <p className="mt-5 rounded-lg bg-muted px-4 py-3 text-sm text-muted-foreground">The Free plan has no paid renewal to cancel.</p>}
           {requests.filter(request => request.status !== 'pending').slice(0, 3).map(request => <p key={request.id} className="mt-3 text-xs text-muted-foreground">Previous {request.change_type === 'cancel' ? 'cancellation' : 'plan'} request: {request.status} · {dateLabel(request.created_at)}</p>)}
         </article>
