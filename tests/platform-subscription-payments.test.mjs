@@ -13,7 +13,7 @@ import {
 const subscriptionId = 'sub_testSubscription123'
 const paymentId = 'pay_testPayment456'
 const secret = 'subscription-test-secret-only'
-const signature = createHmac('sha256', secret).update(`${subscriptionId}|${paymentId}`).digest('hex')
+const signature = createHmac('sha256', secret).update(`${paymentId}|${subscriptionId}`).digest('hex')
 const captured = { id: paymentId, subscription_id: subscriptionId, status: 'captured', amount: 49900, currency: 'INR' }
 const migration = fs.readFileSync('supabase/migrations/20261205140000_platform_subscription_razorpay_test_mode.sql', 'utf8')
 const checkoutRoute = fs.readFileSync('app/api/platform/subscriptions/checkout/route.ts', 'utf8')

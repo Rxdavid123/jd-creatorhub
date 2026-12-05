@@ -29,7 +29,7 @@ export function verifyRazorpaySubscriptionSignature(
     || !/^[a-f0-9]{64}$/i.test(providedSignature)
     || !secret) return false
 
-  const expected = createHmac('sha256', secret).update(`${subscriptionId}|${paymentId}`).digest()
+  const expected = createHmac('sha256', secret).update(`${paymentId}|${subscriptionId}`).digest()
   const received = Buffer.from(providedSignature, 'hex')
   return received.length === expected.length && timingSafeEqual(expected, received)
 }
