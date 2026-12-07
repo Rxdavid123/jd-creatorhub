@@ -1,7 +1,18 @@
 import { NextResponse } from 'next/server'
 import { createPlatformSubscriptionAdminClient, getPlatformUserContext } from '@/lib/platform-subscription-server'
-import { getRazorpayTestCredentials } from '@/lib/booking-payment-server'
+import { RazorpayConfigurationError, getRazorpayTestCredentials } from '@/lib/booking-payment-server'
 import { requestHasSameOrigin } from '@/lib/platform-subscription-payments'
+import {
+  PlatformCheckoutError,
+  checkoutErrorCodes,
+  checkoutErrorResponseBody,
+  checkoutErrorStatus,
+  configurationErrorDetails,
+  databaseErrorDetails,
+  logCheckoutError,
+  providerErrorDetails,
+  type CheckoutErrorCode,
+} from '@/lib/platform-subscription-checkout'
 
 export const runtime = 'nodejs'
 
@@ -9,28 +20,58 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const razorpayPlanIdPattern = /^plan_[A-Za-z0-9]+$/
 const razorpaySubscriptionIdPattern = /^sub_[A-Za-z0-9]+$/
 
-async function razorpayRequest<T>(url: string, authorization: string, method: 'GET' | 'POST', body?: unknown): Promise<T | null> {
-  const response = await fetch(url, {
-    method,
-    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(10_000),
-    cache: 'no-store',
-  })
+type CheckoutAdminClient = ReturnType<typeof createPlatformSubscriptionAdminClient>
+type RazorpayCredentials = ReturnType<typeof getRazorpayTestCredentials>
+
+async function razorpayRequest<T>(
+  url: string,
+  authorization: string,
+  method: 'GET' | 'POST',
+  failureCode: CheckoutErrorCode,
+  body?: unknown,
+): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method,
+      headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(10_000),
+      cache: 'no-store',
+    })
+  } catch {
+    throw new PlatformCheckoutError(checkoutErrorCodes.providerRequestFailed)
+  }
+
   const result = await response.json().catch(() => null)
-  return response.ok ? result as T : null
+  if (!response.ok) throw new PlatformCheckoutError(failureCode, providerErrorDetails(response.status, result))
+  return result as T
+}
+
+async function cancelUnrecordedSubscription(authorization: string, providerSubscriptionId: string) {
+  await razorpayRequest(
+    `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}/cancel`,
+    authorization,
+    'POST',
+    checkoutErrorCodes.providerSubscriptionCancelFailed,
+    { cancel_at_cycle_end: false },
+  ).catch((error: unknown) => {
+    logCheckoutError(error instanceof PlatformCheckoutError
+      ? error
+      : new PlatformCheckoutError(checkoutErrorCodes.unexpected))
+  })
 }
 
 async function getOrCreateProviderPlan(
-  admin: ReturnType<typeof createPlatformSubscriptionAdminClient>,
-  credentials: ReturnType<typeof getRazorpayTestCredentials>,
+  admin: CheckoutAdminClient,
+  credentials: RazorpayCredentials,
   plan: { id: string; name: string; monthly_price_minor: number | string | null; yearly_price_minor: number | string | null; currency: string },
   interval: 'monthly' | 'yearly',
 ) {
   const rawAmount = interval === 'monthly' ? plan.monthly_price_minor : plan.yearly_price_minor
   const amount = Number(rawAmount)
   if (!Number.isSafeInteger(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(plan.currency)) {
-    throw new Error('platform_plan_price_unavailable')
+    throw new PlatformCheckoutError(checkoutErrorCodes.planPriceUnavailable)
   }
 
   const lookup = () => admin.from('platform_razorpay_test_plans')
@@ -42,7 +83,9 @@ async function getOrCreateProviderPlan(
     .maybeSingle()
 
   const { data: cached, error: lookupError } = await lookup()
-  if (lookupError) throw new Error('platform_provider_plan_lookup_failed')
+  if (lookupError) {
+    throw new PlatformCheckoutError(checkoutErrorCodes.providerPlanCacheReadFailed, databaseErrorDetails(lookupError))
+  }
   if (cached?.provider_plan_id) return { providerPlanId: cached.provider_plan_id as string, amount }
 
   const providerPlan = await razorpayRequest<{
@@ -50,22 +93,28 @@ async function getOrCreateProviderPlan(
     period?: string
     interval?: number
     item?: { amount?: number; currency?: string }
-  }>('https://api.razorpay.com/v1/plans', credentials.authorization, 'POST', {
-    period: interval,
-    interval: 1,
-    item: {
-      name: `JD CreatorHub ${plan.name} ${interval}`.slice(0, 100),
-      amount,
-      currency: plan.currency,
-      description: `JD CreatorHub ${plan.name} ${interval} platform plan`.slice(0, 255),
+  }>(
+    'https://api.razorpay.com/v1/plans',
+    credentials.authorization,
+    'POST',
+    checkoutErrorCodes.providerPlanCreateFailed,
+    {
+      period: interval,
+      interval: 1,
+      item: {
+        name: `JD CreatorHub ${plan.name} ${interval}`.slice(0, 100),
+        amount,
+        currency: plan.currency,
+        description: `JD CreatorHub ${plan.name} ${interval} platform plan`.slice(0, 255),
+      },
+      notes: { flow: 'jd_creatorhub_platform_subscription', platform_plan_id: plan.id, billing_interval: interval },
     },
-    notes: { flow: 'jd_creatorhub_platform_subscription', platform_plan_id: plan.id, billing_interval: interval },
-  })
+  )
 
   if (!providerPlan?.id || !razorpayPlanIdPattern.test(providerPlan.id)
     || providerPlan.period !== interval || Number(providerPlan.interval) !== 1
     || Number(providerPlan.item?.amount) !== amount || providerPlan.item?.currency !== plan.currency) {
-    throw new Error('platform_provider_plan_creation_failed')
+    throw new PlatformCheckoutError(checkoutErrorCodes.providerPlanResponseInvalid)
   }
 
   const { error: insertError } = await admin.from('platform_razorpay_test_plans').insert({
@@ -75,10 +124,15 @@ async function getOrCreateProviderPlan(
     currency: plan.currency,
     provider_plan_id: providerPlan.id,
   })
-  if (insertError && insertError.code !== '23505') throw new Error('platform_provider_plan_record_failed')
+  if (insertError && insertError.code !== '23505') {
+    throw new PlatformCheckoutError(checkoutErrorCodes.providerPlanCacheWriteFailed, databaseErrorDetails(insertError))
+  }
 
   const { data: winner, error: winnerError } = await lookup()
-  if (winnerError || !winner?.provider_plan_id) throw new Error('platform_provider_plan_record_failed')
+  if (winnerError) {
+    throw new PlatformCheckoutError(checkoutErrorCodes.providerPlanCacheWriteFailed, databaseErrorDetails(winnerError))
+  }
+  if (!winner?.provider_plan_id) throw new PlatformCheckoutError(checkoutErrorCodes.providerPlanCacheWriteFailed)
   return { providerPlanId: winner.provider_plan_id as string, amount }
 }
 
@@ -94,18 +148,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Choose an available plan and billing interval.' }, { status: 400 })
   }
 
-  let credentials: ReturnType<typeof getRazorpayTestCredentials>
+  let credentials: RazorpayCredentials
   try {
     credentials = getRazorpayTestCredentials()
-  } catch {
-    return NextResponse.json({ error: 'Test Mode checkout is temporarily unavailable.' }, { status: 503 })
+  } catch (error) {
+    const configurationCode = error instanceof RazorpayConfigurationError ? error.code : undefined
+    logCheckoutError(new PlatformCheckoutError(checkoutErrorCodes.credentialsUnavailable, configurationErrorDetails(configurationCode)))
+    return NextResponse.json(checkoutErrorResponseBody(checkoutErrorCodes.credentialsUnavailable), { status: 503 })
   }
 
-  let admin: ReturnType<typeof createPlatformSubscriptionAdminClient>
+  let admin: CheckoutAdminClient
   try {
     admin = createPlatformSubscriptionAdminClient()
   } catch {
-    return NextResponse.json({ error: 'Subscription checkout is temporarily unavailable.' }, { status: 503 })
+    logCheckoutError(new PlatformCheckoutError(checkoutErrorCodes.adminUnavailable))
+    return NextResponse.json(checkoutErrorResponseBody(checkoutErrorCodes.adminUnavailable), { status: 503 })
   }
 
   let attemptId = ''
@@ -116,7 +173,8 @@ export async function POST(request: Request) {
       .eq('id', planId)
       .eq('is_active', true)
       .maybeSingle()
-    if (planError || !plan || plan.slug === 'free') {
+    if (planError) throw new PlatformCheckoutError(checkoutErrorCodes.planLookupFailed, databaseErrorDetails(planError))
+    if (!plan || plan.slug === 'free') {
       return NextResponse.json({ error: 'That paid plan is no longer available.' }, { status: 400 })
     }
 
@@ -130,6 +188,7 @@ export async function POST(request: Request) {
     if (attemptError || !attempt?.attempt_id) {
       const message = attemptError?.message || ''
       const conflict = message.includes('already_current') || message.includes('already_in_progress')
+      logCheckoutError(new PlatformCheckoutError(checkoutErrorCodes.attemptBeginFailed, databaseErrorDetails(attemptError)))
       return NextResponse.json({
         error: conflict ? 'A paid subscription or checkout is already in progress for this account.' : 'This plan cannot be checked out right now.',
       }, { status: conflict ? 409 : 400 })
@@ -138,6 +197,7 @@ export async function POST(request: Request) {
     attemptId = attempt.attempt_id
     if (Number(attempt.amount_minor) !== amount || attempt.currency !== plan.currency) {
       await admin.rpc('fail_platform_subscription_checkout_creation', { p_attempt_id: attemptId })
+      logCheckoutError(new PlatformCheckoutError(checkoutErrorCodes.planPricingChanged))
       return NextResponse.json({ error: 'Plan pricing changed. Refresh and try again.' }, { status: 409 })
     }
 
@@ -146,11 +206,19 @@ export async function POST(request: Request) {
       if (!razorpaySubscriptionIdPattern.test(providerSubscriptionId)) {
         return NextResponse.json({ error: 'Checkout is being prepared. Try again in a few seconds.' }, { status: 409 })
       }
-      const existing = await razorpayRequest<{ id?: string; plan_id?: string; status?: string }>(
-        `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`,
-        credentials.authorization,
-        'GET',
-      )
+      let existing: { id?: string; plan_id?: string; status?: string } | null = null
+      try {
+        existing = await razorpayRequest<{ id?: string; plan_id?: string; status?: string }>(
+          `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`,
+          credentials.authorization,
+          'GET',
+          checkoutErrorCodes.providerSubscriptionStatusFailed,
+        )
+      } catch (error) {
+        logCheckoutError(error instanceof PlatformCheckoutError
+          ? error
+          : new PlatformCheckoutError(checkoutErrorCodes.unexpected))
+      }
       if (existing?.id !== providerSubscriptionId || existing.plan_id !== providerPlanId
         || !['created', 'authenticated', 'pending'].includes(existing.status || '')) {
         return NextResponse.json({ error: 'Checkout status is being updated. Refresh billing shortly.' }, { status: 409 })
@@ -160,19 +228,23 @@ export async function POST(request: Request) {
         id?: string
         plan_id?: string
         status?: string
-        total_count?: number
-      }>('https://api.razorpay.com/v1/subscriptions', credentials.authorization, 'POST', {
-        plan_id: providerPlanId,
-        total_count: 100,
-        customer_notify: 1,
-        notes: { flow: 'jd_creatorhub_platform_subscription', checkout_attempt_id: attemptId },
-      })
+      }>(
+        'https://api.razorpay.com/v1/subscriptions',
+        credentials.authorization,
+        'POST',
+        checkoutErrorCodes.providerSubscriptionCreateFailed,
+        {
+          plan_id: providerPlanId,
+          total_count: 100,
+          customer_notify: 1,
+          notes: { flow: 'jd_creatorhub_platform_subscription', checkout_attempt_id: attemptId },
+        },
+      )
 
       if (!providerSubscription?.id || !razorpaySubscriptionIdPattern.test(providerSubscription.id)
         || providerSubscription.plan_id !== providerPlanId
         || !['created', 'authenticated', 'pending'].includes(providerSubscription.status || '')) {
-        await admin.rpc('fail_platform_subscription_checkout_creation', { p_attempt_id: attemptId })
-        return NextResponse.json({ error: 'Unable to start Test Mode checkout. Please try again.' }, { status: 502 })
+        throw new PlatformCheckoutError(checkoutErrorCodes.providerSubscriptionResponseInvalid)
       }
 
       providerSubscriptionId = providerSubscription.id
@@ -181,14 +253,8 @@ export async function POST(request: Request) {
         p_provider_subscription_id: providerSubscriptionId,
       })
       if (recordError || recorded !== true) {
-        await razorpayRequest(
-          `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}/cancel`,
-          credentials.authorization,
-          'POST',
-          { cancel_at_cycle_end: false },
-        )
-        await admin.rpc('fail_platform_subscription_checkout_creation', { p_attempt_id: attemptId })
-        return NextResponse.json({ error: 'Unable to record checkout. Please retry.' }, { status: 503 })
+        await cancelUnrecordedSubscription(credentials.authorization, providerSubscriptionId)
+        throw new PlatformCheckoutError(checkoutErrorCodes.attemptRecordFailed, databaseErrorDetails(recordError))
       }
     }
 
@@ -200,14 +266,19 @@ export async function POST(request: Request) {
       amountMinor: amount,
       currency: plan.currency,
     })
-  } catch {
+  } catch (error) {
+    const checkoutError = error instanceof PlatformCheckoutError
+      ? error
+      : new PlatformCheckoutError(checkoutErrorCodes.unexpected)
+    logCheckoutError(checkoutError)
+
     if (attemptId) {
       try {
         await admin.rpc('fail_platform_subscription_checkout_creation', { p_attempt_id: attemptId })
       } catch {
-        // Keep the checkout error generic if cleanup itself is unavailable.
+        logCheckoutError(new PlatformCheckoutError(checkoutErrorCodes.attemptRecordFailed))
       }
     }
-    return NextResponse.json({ error: 'Unable to start Test Mode checkout. Please try again.' }, { status: 503 })
+    return NextResponse.json(checkoutErrorResponseBody(checkoutError.code), { status: checkoutErrorStatus(checkoutError.code) })
   }
 }
