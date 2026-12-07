@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ArrowLeft, Check, CreditCard, ExternalLink, Loader2, ShieldCheck } from 'lucide-react'
 import { PlatformSubscriptionCheckoutScript, RazorpaySubscriptionCheckoutButton } from '@/components/platform-subscriptions/razorpay-subscription-checkout'
 import type { CreatorPlatformBillingOverview, PlatformChangeRequest, PlatformPlan } from '@/lib/platform-subscription-server'
@@ -93,9 +94,30 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
   const [busyPlanId, setBusyPlanId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const router = useRouter()
   const currentPlan = initial.currentPlan
   const currentSubscription = initial.currentSubscription
   const pendingRequest = requests.find(request => request.status === 'pending')
+
+  async function refreshSubscriptionStatus() {
+    setError('')
+    setNotice('')
+    setSyncing(true)
+    setBusy(true)
+    try {
+      const response = await fetch('/api/platform/subscriptions/sync', { method: 'POST' })
+      const result = await response.json().catch(() => ({})) as { error?: string; message?: string; ok?: boolean }
+      if (!response.ok || result.ok !== true) throw new Error(result.error || 'Unable to refresh subscription status.')
+      setNotice(result.message || 'Subscription status refreshed.')
+      router.refresh()
+    } catch (refreshError) {
+      setError(requestMessage(refreshError))
+    } finally {
+      setSyncing(false)
+      setBusy(false)
+    }
+  }
 
   async function cancelSubscription() {
     setError('')
@@ -188,6 +210,13 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
             <div><p className="text-xs text-muted-foreground">Billing cycle</p><p className="mt-1 text-sm font-medium capitalize">{currentSubscription?.billing_interval || 'free'}</p></div>
           </div>
           <FeatureList plan={currentPlan} />
+          {currentSubscription?.billing_provider === 'razorpay' && <div className="mt-5 flex flex-col gap-2 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs leading-5 text-muted-foreground">Checks the latest Razorpay Test Mode status for this subscription. It runs only when you request it.</p>
+            <button type="button" disabled={busy || syncing} onClick={() => void refreshSubscriptionStatus()} className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+              {syncing ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : null}
+              {syncing ? 'Refreshing status…' : 'Refresh subscription status'}
+            </button>
+          </div>}
           {currentSubscription?.cancel_at_period_end && <p className="mt-5 rounded-lg bg-muted px-4 py-3 text-sm">Cancellation is scheduled for {dateLabel(currentSubscription.current_period_end)}.</p>}
         </article>
 
