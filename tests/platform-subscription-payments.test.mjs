@@ -61,11 +61,65 @@ test('provider billing periods convert only valid Unix seconds and require incre
   })
 })
 
-test('sensitive subscription mutations require same-origin requests', () => {
-  assert.equal(requestHasSameOrigin(request('https://creator.example/api/platform/subscriptions/cancel', 'https://creator.example')), true)
-  assert.equal(requestHasSameOrigin(request('https://creator.example/api/platform/subscriptions/cancel', 'https://attacker.example')), false)
-  assert.equal(requestHasSameOrigin(request('https://creator.example/api/platform/subscriptions/cancel')), true)
-  assert.equal(requestHasSameOrigin(new Request('https://creator.example/api/platform/subscriptions/cancel', { method: 'POST' })), false)
+const cancelUrl = 'https://jdcreatorhub.vercel.app/api/platform/subscriptions/cancel'
+const productionEnv = { NODE_ENV: 'production' }
+
+function originRequest(headers, url = cancelUrl) {
+  return new Request(url, { method: 'POST', headers })
+}
+
+test('production same-origin requests are accepted', () => {
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://jdcreatorhub.vercel.app'), productionEnv), true)
+  assert.equal(requestHasSameOrigin(request(cancelUrl), productionEnv), true)
+})
+
+test('Vercel preview and branch origins are accepted only from Vercel system variables', () => {
+  const previewEnv = { NODE_ENV: 'production', VERCEL_URL: 'jdcreatorhub-abc123-team.vercel.app' }
+  const branchEnv = { NODE_ENV: 'production', VERCEL_BRANCH_URL: 'jdcreatorhub-git-feature-team.vercel.app' }
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://jdcreatorhub-abc123-team.vercel.app'), previewEnv), true)
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://jdcreatorhub-git-feature-team.vercel.app'), branchEnv), true)
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://jdcreatorhub-abc123-team.vercel.app'), productionEnv), false)
+})
+
+test('reverse-proxy forwarded host and protocol do not change the trust decision', () => {
+  const proxied = originRequest({
+    origin: 'https://jdcreatorhub.vercel.app',
+    'x-forwarded-host': 'jdcreatorhub.vercel.app',
+    'x-forwarded-proto': 'https',
+  }, 'http://internal-host:3000/api/platform/subscriptions/cancel')
+  assert.equal(requestHasSameOrigin(proxied, productionEnv), true)
+})
+
+test('cross-origin requests are rejected', () => {
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://attacker.example'), productionEnv), false)
+  assert.equal(requestHasSameOrigin(originRequest({ 'sec-fetch-site': 'cross-site' }), productionEnv), false)
+})
+
+test('requests without Origin are accepted only with same-origin Fetch Metadata', () => {
+  assert.equal(requestHasSameOrigin(request(cancelUrl), productionEnv), true)
+  assert.equal(requestHasSameOrigin(originRequest({}), productionEnv), false)
+})
+
+test('malformed or non-origin Origin values are rejected', () => {
+  for (const origin of ['null', 'not a url', 'https://jdcreatorhub.vercel.app/path', 'ftp://jdcreatorhub.vercel.app', 'https://JDCREATORHUB.vercel.app']) {
+    assert.equal(requestHasSameOrigin(request(cancelUrl, origin), productionEnv), false, origin)
+  }
+})
+
+test('spoofed forwarded hosts and untrusted domains are rejected', () => {
+  const spoofed = originRequest({
+    origin: 'https://evil.example',
+    'x-forwarded-host': 'evil.example',
+    'x-forwarded-proto': 'https',
+  })
+  assert.equal(requestHasSameOrigin(spoofed, productionEnv), false)
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://jdcreatorhub.vercel.app.evil.example'), productionEnv), false)
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'https://other-project.vercel.app'), productionEnv), false)
+})
+
+test('localhost is trusted only outside production', () => {
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'http://localhost:3000'), {}), true)
+  assert.equal(requestHasSameOrigin(request(cancelUrl, 'http://localhost:3000'), productionEnv), false)
 })
 
 test('checkout creates provider plans and subscriptions only from database-backed prices', () => {

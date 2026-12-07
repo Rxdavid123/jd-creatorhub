@@ -1,13 +1,33 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-export function requestHasSameOrigin(request: Request): boolean {
+const PRODUCTION_APP_ORIGIN = 'https://jdcreatorhub.vercel.app'
+
+function parseHttpOrigin(value: string): string | null {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    return url.origin === value ? value : null
+  } catch {
+    return null
+  }
+}
+
+function trustedAppOrigins(env: NodeJS.ProcessEnv): Set<string> {
+  const origins = new Set([PRODUCTION_APP_ORIGIN])
+  for (const host of [env.VERCEL_URL, env.VERCEL_BRANCH_URL, env.VERCEL_PROJECT_PRODUCTION_URL]) {
+    if (host) origins.add(`https://${host}`)
+  }
+  if (env.NODE_ENV !== 'production') origins.add('http://localhost:3000')
+  return origins
+}
+
+// The request URL is not compared: behind Vercel's proxy it can differ from the public origin. A browser's Origin header
+// cannot be forged by a cross-site page, so membership in the trusted allowlist is the check. Forwarded headers are ignored.
+export function requestHasSameOrigin(request: Request, env: NodeJS.ProcessEnv = process.env): boolean {
   const origin = request.headers.get('origin')
   if (!origin) return request.headers.get('sec-fetch-site') === 'same-origin'
-  try {
-    return new URL(origin).origin === new URL(request.url).origin
-  } catch {
-    return false
-  }
+  const parsedOrigin = parseHttpOrigin(origin)
+  return parsedOrigin !== null && trustedAppOrigins(env).has(parsedOrigin)
 }
 
 export type CapturedRazorpaySubscriptionPayment = {
