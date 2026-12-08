@@ -1,3 +1,4 @@
+import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { isPlatformSuperAdmin } from '@/lib/platform-subscription-rules'
 
@@ -33,6 +34,7 @@ export type PlatformSubscription = {
   plan_id: string
   status: string
   billing_interval: string
+  billing_provider?: string | null
   started_at: string
   current_period_start: string
   current_period_end: string | null
@@ -98,6 +100,13 @@ export async function getPlatformUserContext() {
   return { supabase, user: error ? null : data.user }
 }
 
+export function createPlatformSubscriptionAdminClient() {
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !serviceRoleKey) throw new Error('Platform billing server configuration is incomplete.')
+  return createAdminClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } })
+}
+
 export function userCanManagePlatform(user: { app_metadata?: unknown } | null | undefined): boolean {
   return isPlatformSuperAdmin(user?.app_metadata)
 }
@@ -117,10 +126,12 @@ export async function getCreatorPlatformBillingOverview(
   const [subscriptionResult, plansResult, billingResult, requestsResult, usageResult] = await Promise.all([
     supabase
       .from('platform_subscriptions')
-      .select(`id,creator_id,plan_id,status,billing_interval,started_at,current_period_start,current_period_end,cancel_at_period_end,canceled_at,created_at,plan:platform_subscription_plans(${platformPlanFields})`)
+      .select(`id,creator_id,plan_id,status,billing_interval,billing_provider,started_at,current_period_start,current_period_end,cancel_at_period_end,canceled_at,created_at,plan:platform_subscription_plans(${platformPlanFields})`)
       .eq('creator_id', creatorId)
       .in('status', ['pending', 'trialing', 'active', 'past_due'])
+      .or(`current_period_end.is.null,current_period_end.gt.${new Date().toISOString()}`)
       .maybeSingle(),
+
     supabase.from('platform_subscription_plans').select(platformPlanFields).eq('is_active', true).order('display_order'),
     supabase
       .from('platform_billing_records')
