@@ -38,6 +38,9 @@ test('Razorpay configuration checks classify missing credentials and reject Live
   assert.equal(getRazorpayTestConfigurationErrorCode('rzp_live_secretlike', 'never-log-this-secret'), 'RAZORPAY_KEY_ID_NOT_TEST_MODE')
   assert.equal(getRazorpayTestConfigurationErrorCode('rzp_test_valid123', '   '), 'RAZORPAY_TEST_KEY_SECRET_MISSING')
   assert.equal(getRazorpayTestConfigurationErrorCode('rzp_test_valid123', 'test-secret'), null)
+  assert.equal(getRazorpayTestConfigurationErrorCode('rzp_test_valid123', 'test-secret\n'), 'RAZORPAY_TEST_KEY_SECRET_MALFORMED')
+  assert.equal(getRazorpayTestConfigurationErrorCode('rzp_test_valid123', '"test-secret"'), 'RAZORPAY_TEST_KEY_SECRET_MALFORMED')
+  assert.equal(getRazorpayTestConfigurationErrorCode('rzp_test_valid123\n', 'test-secret'), 'RAZORPAY_TEST_KEY_ID_MALFORMED')
   assert.doesNotMatch(JSON.stringify({ code: getRazorpayTestConfigurationErrorCode('rzp_test_valid123', '') }), /test-secret|valid123/)
 })
 
@@ -76,6 +79,7 @@ test('checkout credential and diagnostic environment values are read at request 
 
   assert.match(credentialFunction, /process\.env\.RAZORPAY_KEY_ID/)
   assert.match(credentialFunction, /process\.env\.RAZORPAY_KEY_SECRET/)
+  assert.match(credentialFunction, /Buffer\.from\(`\$\{keyId\}:\$\{keySecret\}`\)\.toString\('base64'\)/)
   assert.match(diagnosticsFunction, /process\.env\.RAZORPAY_KEY_ID/)
   assert.match(diagnosticsFunction, /process\.env\.RAZORPAY_KEY_SECRET/)
   assert.match(diagnosticsFunction, /process\.env\.VERCEL_GIT_COMMIT_SHA/)

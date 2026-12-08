@@ -42,7 +42,7 @@ const statusByCode: Record<CheckoutErrorCode, number> = {
 
 const providerErrorCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/
 const databaseErrorCodePattern = /^[0-9A-Z]{5}$/
-const configurationCodePattern = /^[a-z][a-z0-9_]{0,63}$/
+const configurationCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/
 const providerDescriptionMaxLength = 160
 
 export type CheckoutErrorDetails = {
@@ -99,6 +99,7 @@ export function logCheckoutError(error: PlatformCheckoutError) {
   console.error(JSON.stringify({
     event: 'platform_checkout_failed',
     code: error.code,
+    deploymentEnvironment: process.env.VERCEL_ENV ?? 'unknown',
     ...error.details,
   }))
 }
