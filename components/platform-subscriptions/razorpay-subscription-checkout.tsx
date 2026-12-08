@@ -11,11 +11,19 @@ type CheckoutResponse = {
   planName?: string
   interval?: BillingInterval
   error?: string
+  code?: string
 }
 type SubscriptionCheckoutResult = {
   razorpay_subscription_id: string
   razorpay_payment_id: string
   razorpay_signature: string
+}
+
+const planRejectedMessage = 'Razorpay Test Mode rejected subscription plan creation for this account. An account administrator may need to enable Subscriptions in the Razorpay Dashboard, then try again.'
+
+function checkoutFailureMessage(checkout: CheckoutResponse) {
+  if (checkout.code === 'checkout_provider_plans_unauthorized') return planRejectedMessage
+  return checkout.error || 'Unable to start Test Mode checkout.'
 }
 
 declare global {
@@ -56,7 +64,7 @@ export function RazorpaySubscriptionCheckoutButton({
       })
       const checkout = await response.json().catch(() => ({})) as CheckoutResponse
       if (!response.ok || !checkout.keyId || !checkout.subscriptionId) {
-        throw new Error(checkout.error || 'Unable to start Test Mode checkout.')
+        throw new Error(checkoutFailureMessage(checkout))
       }
 
       const razorpay = new window.Razorpay({
