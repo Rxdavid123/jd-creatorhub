@@ -7,9 +7,14 @@ import {
   getAiStudioTool,
   parseGenerationRequest,
 } from '../lib/ai-studio/catalog.ts'
-import { AI_STUDIO_LIMITS, evaluateGenerationLimit } from '../lib/ai-studio/limits.ts'
+import { readFile } from 'node:fs/promises'
+import { AI_STUDIO_LIMITS } from '../lib/ai-studio/limits.ts'
 import { classifyAiProviderError } from '../lib/ai-studio/errors.ts'
 import { formatOrderStatsForPrompt, summarizeOrderStats } from '../lib/ai-studio/insights.ts'
+import { parseReservationPayload, reserveGenerationSlotWith } from '../lib/ai-studio/reservations.ts'
+
+const MIGRATION_PATH = new URL('../supabase/migrations/20261209110000_ai_studio_atomic_usage_limits.sql', import.meta.url)
+const ROUTE_PATH = new URL('../app/api/ai-studio/generate/route.ts', import.meta.url)
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
 const daysAgo = days => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString()
@@ -68,16 +73,74 @@ test('buildGenerationPrompt keeps creator input in the user prompt, not the syst
   assert.ok(prompt.includes('Who it is for: Creators'))
 })
 
-test('evaluateGenerationLimit allows requests under both limits and reports retry windows', () => {
-  assert.deepEqual(evaluateGenerationLimit({ lastMinute: 0, lastDay: 0 }), { allowed: true })
-  assert.deepEqual(evaluateGenerationLimit({ lastMinute: AI_STUDIO_LIMITS.perMinute, lastDay: 0 }), {
+test('usage limits are 6 per rolling minute and 40 per rolling day', () => {
+  assert.equal(AI_STUDIO_LIMITS.perMinute, 6)
+  assert.equal(AI_STUDIO_LIMITS.perDay, 40)
+})
+
+test('reserve_ai_studio_generation takes a per-creator lock before counting and is server-only', async () => {
+  const migration = await readFile(MIGRATION_PATH, 'utf8')
+  const functionBody = migration.slice(migration.indexOf('create or replace function public.reserve_ai_studio_generation'))
+
+  assert.match(functionBody, /security definer\s+set search_path = ''/)
+  const lockIndex = functionBody.indexOf('pg_advisory_xact_lock')
+  assert.ok(lockIndex > 0, 'missing advisory lock')
+  assert.ok(lockIndex < functionBody.indexOf('count(*)'), 'lock must be taken before counting')
+  assert.match(migration, /revoke all on function public\.reserve_ai_studio_generation\(uuid, integer, integer\) from public, anon, authenticated/)
+  assert.match(migration, /grant execute on function public\.reserve_ai_studio_generation\(uuid, integer, integer\) to service_role/)
+  assert.doesNotMatch(migration, /grant execute on function public\.reserve_ai_studio_generation[^;]*authenticated/)
+})
+
+test('usage reservation table has RLS enabled and no policies or grants for browser roles', async () => {
+  const migration = await readFile(MIGRATION_PATH, 'utf8')
+  assert.match(migration, /alter table public\.ai_studio_usage_reservations enable row level security/)
+  assert.match(migration, /revoke all on public\.ai_studio_usage_reservations from anon, authenticated/)
+  assert.doesNotMatch(migration, /create policy[^;]*ai_studio_usage_reservations/)
+  assert.doesNotMatch(migration, /grant [^;]*on public\.ai_studio_usage_reservations to (anon|authenticated)/)
+})
+
+test('parseReservationPayload accepts only well-formed RPC results and fails closed otherwise', () => {
+  assert.deepEqual(parseReservationPayload({ allowed: true }), { allowed: true })
+  assert.deepEqual(parseReservationPayload({ allowed: false, retryAfterSeconds: 60 }), {
     allowed: false,
     retryAfterSeconds: 60,
   })
-  assert.deepEqual(evaluateGenerationLimit({ lastMinute: 0, lastDay: AI_STUDIO_LIMITS.perDay }), {
-    allowed: false,
-    retryAfterSeconds: 3600,
-  })
+  assert.equal(parseReservationPayload(null), null)
+  assert.equal(parseReservationPayload({ allowed: 'yes' }), null)
+  assert.equal(parseReservationPayload({ allowed: false, retryAfterSeconds: 0 }), null)
+  assert.equal(parseReservationPayload({ allowed: false, retryAfterSeconds: 1.5 }), null)
+})
+
+test('reserveGenerationSlotWith sends the creator and configured limits to the reservation RPC', async () => {
+  const calls = []
+  const client = {
+    rpc: async (name, args) => {
+      calls.push({ name, args })
+      return { data: { allowed: true }, error: null }
+    },
+  }
+
+  const result = await reserveGenerationSlotWith(client, 'creator-1', AI_STUDIO_LIMITS)
+  assert.deepEqual(result, { allowed: true })
+  assert.deepEqual(calls, [
+    {
+      name: 'reserve_ai_studio_generation',
+      args: { p_creator_id: 'creator-1', p_per_minute: 6, p_per_day: 40 },
+    },
+  ])
+})
+
+test('reserveGenerationSlotWith returns null on RPC failure so the route fails closed', async () => {
+  const client = { rpc: async () => ({ data: null, error: { code: 'XX000' } }) }
+  assert.equal(await reserveGenerationSlotWith(client, 'creator-1', AI_STUDIO_LIMITS), null)
+})
+
+test('generate route reserves a slot from the verified session user before any provider call', async () => {
+  const route = await readFile(ROUTE_PATH, 'utf8')
+
+  assert.match(route, /reserveGenerationSlot\(auth\.user\.id, AI_STUDIO_LIMITS\)/)
+  assert.ok(route.indexOf('reserveGenerationSlot(') < route.indexOf('generateText({'))
+  assert.doesNotMatch(route, /SUPABASE_SERVICE_ROLE_KEY|createAdminClient|readUsageCounts|evaluateGenerationLimit/)
 })
 
 test('classifyAiProviderError maps provider status and timeouts without forwarding provider messages', () => {

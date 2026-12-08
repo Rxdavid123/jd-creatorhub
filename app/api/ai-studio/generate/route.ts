@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server'
 import { AI_STUDIO_MODEL, buildGenerationPrompt, parseGenerationRequest } from '@/lib/ai-studio/catalog'
 import { classifyAiProviderError } from '@/lib/ai-studio/errors'
 import { generationSelectFields, type GenerationRecord, type NewGenerationRecord } from '@/lib/ai-studio/history'
-import { evaluateGenerationLimit, type AiStudioUsageCounts } from '@/lib/ai-studio/limits'
+import { AI_STUDIO_LIMITS } from '@/lib/ai-studio/limits'
+import { reserveGenerationSlot } from '@/lib/ai-studio/reservations'
 import { createClient } from '@/lib/supabase/server'
 
 const MAX_BODY_CHARS = 12_000
@@ -21,31 +22,6 @@ function jsonError(status: number, code: string, message: string, extraHeaders: 
 function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get('origin')
   return origin !== null && origin === new URL(request.url).origin
-}
-
-async function readUsageCounts(supabase: SupabaseServerClient, creatorId: string): Promise<AiStudioUsageCounts | null> {
-  const now = Date.now()
-  const minuteStart = new Date(now - 60 * 1000).toISOString()
-  const dayStart = new Date(now - 24 * 60 * 60 * 1000).toISOString()
-
-  const [minute, day] = await Promise.all([
-    supabase
-      .from('ai_studio_generations')
-      .select('id', { count: 'exact', head: true })
-      .eq('creator_id', creatorId)
-      .gte('created_at', minuteStart),
-    supabase
-      .from('ai_studio_generations')
-      .select('id', { count: 'exact', head: true })
-      .eq('creator_id', creatorId)
-      .gte('created_at', dayStart),
-  ])
-
-  if (minute.error || day.error) {
-    console.error('AI Studio usage lookup failed', minute.error?.code ?? day.error?.code)
-    return null
-  }
-  return { lastMinute: minute.count ?? 0, lastDay: day.count ?? 0 }
 }
 
 async function saveGeneration(supabase: SupabaseServerClient, record: NewGenerationRecord): Promise<GenerationRecord | null> {
@@ -87,13 +63,13 @@ export async function POST(request: Request) {
   if (!parsed.ok) return jsonError(400, 'invalid_input', parsed.error)
   const { tool, values } = parsed.value
 
-  const counts = await readUsageCounts(supabase, auth.user.id)
-  if (!counts) return jsonError(500, 'usage_unavailable', 'AI Studio is not available right now. Try again later.')
-
-  const limit = evaluateGenerationLimit(counts)
-  if (!limit.allowed) {
+  // The reservation is taken before the provider call. Failed provider attempts keep their slot,
+  // so repeated failing requests cannot bypass the limit.
+  const reservation = await reserveGenerationSlot(auth.user.id, AI_STUDIO_LIMITS)
+  if (!reservation) return jsonError(500, 'usage_unavailable', 'AI Studio is not available right now. Try again later.')
+  if (!reservation.allowed) {
     return jsonError(429, 'usage_limit', 'You have reached your AI Studio limit for now. Try again later.', {
-      'Retry-After': String(limit.retryAfterSeconds),
+      'Retry-After': String(reservation.retryAfterSeconds),
     })
   }
 
