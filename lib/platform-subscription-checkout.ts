@@ -5,6 +5,9 @@ export const checkoutErrorCodes = {
   planPriceUnavailable: 'checkout_plan_price_unavailable',
   providerPlanCacheReadFailed: 'checkout_provider_plan_cache_read_failed',
   providerPlanCreateFailed: 'checkout_provider_plan_create_failed',
+  providerAuthFailed: 'checkout_provider_auth_failed',
+  providerPlansUnauthorized: 'checkout_provider_plans_unauthorized',
+  providerPlanRequestRejected: 'checkout_provider_plan_request_rejected',
   providerPlanResponseInvalid: 'checkout_provider_plan_response_invalid',
   providerPlanCacheWriteFailed: 'checkout_provider_plan_cache_write_failed',
   attemptBeginFailed: 'checkout_attempt_begin_failed',
@@ -27,6 +30,9 @@ const statusByCode: Record<CheckoutErrorCode, number> = {
   checkout_plan_price_unavailable: 503,
   checkout_provider_plan_cache_read_failed: 503,
   checkout_provider_plan_create_failed: 502,
+  checkout_provider_auth_failed: 502,
+  checkout_provider_plans_unauthorized: 502,
+  checkout_provider_plan_request_rejected: 502,
   checkout_provider_plan_response_invalid: 502,
   checkout_provider_plan_cache_write_failed: 503,
   checkout_attempt_begin_failed: 503,
@@ -41,14 +47,26 @@ const statusByCode: Record<CheckoutErrorCode, number> = {
 }
 
 const providerErrorCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/
+const providerRequestIdPattern = /^[A-Za-z0-9_-]{1,80}$/
 const databaseErrorCodePattern = /^[0-9A-Z]{5}$/
-const configurationCodePattern = /^[a-z][a-z0-9_]{0,63}$/
+const configurationCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/
+const razorpayKeyIdPattern = /^rzp_test_[A-Za-z0-9]+$/
+const razorpayKeyIdInTextPattern = /rzp_(?:test|live)_[A-Za-z0-9]+/g
+const basicAuthorizationInTextPattern = /Basic\s+[A-Za-z0-9+/=]+/gi
 const providerDescriptionMaxLength = 160
+const expectedPlanCreateClientErrorStatuses = new Set([400, 404, 422])
+
+export type ProviderBodyShape = 'json' | 'non_json' | 'empty'
 
 export type CheckoutErrorDetails = {
   providerStatus?: number
   providerErrorCode?: string
   providerDescription?: string
+  providerRequestId?: string
+  providerBodyShape?: ProviderBodyShape
+  authProbeStatus?: number
+  authProbeErrorCode?: string
+  keyIdMasked?: string
   databaseErrorCode?: string
   configurationCode?: string
 }
@@ -65,14 +83,65 @@ export class PlatformCheckoutError extends Error {
   }
 }
 
-export function providerErrorDetails(providerStatus: number, body: unknown): CheckoutErrorDetails {
-  const envelope = typeof body === 'object' && body !== null && 'error' in body ? (body as { error: unknown }).error : null
-  const error = typeof envelope === 'object' && envelope !== null ? envelope as { code?: unknown; description?: unknown } : {}
-  const providerErrorCode = typeof error.code === 'string' && providerErrorCodePattern.test(error.code) ? error.code : undefined
-  const providerDescription = typeof error.description === 'string'
-    ? error.description.slice(0, providerDescriptionMaxLength)
-    : undefined
-  return { providerStatus, providerErrorCode, providerDescription }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string' && value.length > 0)
+}
+
+function sanitizeProviderDescription(value: string | undefined): string | undefined {
+  const cleaned = value?.replace(/\s+/g, ' ')
+    .replace(basicAuthorizationInTextPattern, 'Basic [redacted]')
+    .replace(razorpayKeyIdInTextPattern, 'rzp_[redacted]')
+    .trim()
+  return cleaned ? cleaned.slice(0, providerDescriptionMaxLength) : undefined
+}
+
+export function isSuccessStatus(status: number) {
+  return status >= 200 && status < 300
+}
+
+export function parseProviderJson(bodyText: string): { value: unknown; shape: ProviderBodyShape } {
+  const trimmed = bodyText.trim()
+  if (!trimmed) return { value: null, shape: 'empty' }
+  try {
+    return { value: JSON.parse(trimmed), shape: 'json' }
+  } catch {
+    return { value: null, shape: 'non_json' }
+  }
+}
+
+// Razorpay nests failures under `error`; top-level `code`/`description` and a string `error` are accepted as fallbacks.
+export function providerErrorDetails(providerStatus: number, bodyText: string, requestId?: string): CheckoutErrorDetails {
+  const { value, shape } = parseProviderJson(bodyText)
+  const details: CheckoutErrorDetails = { providerStatus, providerBodyShape: shape }
+  if (requestId && providerRequestIdPattern.test(requestId)) details.providerRequestId = requestId
+  if (!isRecord(value)) return details
+
+  const nested = isRecord(value.error) ? value.error : undefined
+  const providerErrorCode = firstString(nested?.code, value.code)
+  if (providerErrorCode && providerErrorCodePattern.test(providerErrorCode)) details.providerErrorCode = providerErrorCode
+  const providerDescription = sanitizeProviderDescription(
+    firstString(nested?.description, value.description, typeof value.error === 'string' ? value.error : undefined),
+  )
+  if (providerDescription) details.providerDescription = providerDescription
+  return details
+}
+
+export function classifyPlanCreateFailure(authProbeStatus: number, planCreateStatus: number): CheckoutErrorCode {
+  if (authProbeStatus === 0 || planCreateStatus === 0) return checkoutErrorCodes.providerRequestFailed
+  if (!isSuccessStatus(authProbeStatus)) return checkoutErrorCodes.providerAuthFailed
+  if (planCreateStatus === 401 || planCreateStatus === 403) return checkoutErrorCodes.providerPlansUnauthorized
+  if (expectedPlanCreateClientErrorStatuses.has(planCreateStatus)) return checkoutErrorCodes.providerPlanRequestRejected
+  return checkoutErrorCodes.providerPlanCreateFailed
+}
+
+export function maskRazorpayKeyId(keyId: string | undefined): string {
+  if (!keyId) return 'missing'
+  if (!razorpayKeyIdPattern.test(keyId)) return 'malformed'
+  return `rzp_test_...${keyId.slice(-4)}`
 }
 
 export function databaseErrorDetails(error: { code?: unknown } | null | undefined): CheckoutErrorDetails {
@@ -99,6 +168,8 @@ export function logCheckoutError(error: PlatformCheckoutError) {
   console.error(JSON.stringify({
     event: 'platform_checkout_failed',
     code: error.code,
+    deploymentEnvironment: process.env.VERCEL_ENV ?? 'unknown',
+    deploymentCommit: process.env.VERCEL_GIT_COMMIT_SHA ?? 'unknown',
     ...error.details,
   }))
 }

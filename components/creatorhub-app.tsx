@@ -18,6 +18,7 @@ const nav = [
   { label: 'Orders', href: '/dashboard/orders', icon: ShoppingBag },
   { label: 'Billing', href: '/dashboard/billing', icon: CreditCard },
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
+  { label: 'AI Studio', href: '/dashboard/ai-studio', icon: Sparkles },
 ]
 const features = [
   ['Creator storefront', 'Your brand, your domain, your way.', Store],

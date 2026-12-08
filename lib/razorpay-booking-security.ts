@@ -8,14 +8,18 @@ export type RazorpayConfigurationErrorCode =
   | 'RAZORPAY_TEST_KEY_ID_MISSING'
   | 'RAZORPAY_KEY_ID_NOT_TEST_MODE'
   | 'RAZORPAY_TEST_KEY_SECRET_MISSING'
+  | 'RAZORPAY_TEST_KEY_ID_MALFORMED'
+  | 'RAZORPAY_TEST_KEY_SECRET_MALFORMED'
 
 export function getRazorpayTestConfigurationErrorCode(
   keyId: string | undefined,
   keySecret: string | undefined,
 ): RazorpayConfigurationErrorCode | null {
   if (!keyId?.trim()) return 'RAZORPAY_TEST_KEY_ID_MISSING'
+  if (/[\s"']/.test(keyId)) return 'RAZORPAY_TEST_KEY_ID_MALFORMED'
   if (!isRazorpayTestKey(keyId)) return 'RAZORPAY_KEY_ID_NOT_TEST_MODE'
   if (!keySecret?.trim()) return 'RAZORPAY_TEST_KEY_SECRET_MISSING'
+  if (/[\s"']/.test(keySecret)) return 'RAZORPAY_TEST_KEY_SECRET_MALFORMED'
   return null
 }
 

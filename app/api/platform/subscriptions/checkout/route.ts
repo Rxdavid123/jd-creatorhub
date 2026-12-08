@@ -7,11 +7,16 @@ import {
   checkoutErrorCodes,
   checkoutErrorResponseBody,
   checkoutErrorStatus,
+  classifyPlanCreateFailure,
   configurationErrorDetails,
   databaseErrorDetails,
+  isSuccessStatus,
   logCheckoutError,
+  maskRazorpayKeyId,
+  parseProviderJson,
   providerErrorDetails,
   type CheckoutErrorCode,
+  type CheckoutErrorDetails,
 } from '@/lib/platform-subscription-checkout'
 
 export const runtime = 'nodejs'
@@ -23,29 +28,51 @@ const razorpaySubscriptionIdPattern = /^sub_[A-Za-z0-9]+$/
 type CheckoutAdminClient = ReturnType<typeof createPlatformSubscriptionAdminClient>
 type RazorpayCredentials = ReturnType<typeof getRazorpayTestCredentials>
 
-async function razorpayRequest<T>(
+type ProviderResponse = {
+  status: number
+  body: unknown
+  errorDetails: CheckoutErrorDetails
+}
+
+// Status 0 means no HTTP response was received (network failure or timeout). Body text is never logged.
+async function callRazorpay(
   url: string,
   authorization: string,
   method: 'GET' | 'POST',
-  failureCode: CheckoutErrorCode,
-  body?: unknown,
-): Promise<T> {
+  payload?: unknown,
+): Promise<ProviderResponse> {
   let response: Response
   try {
     response = await fetch(url, {
       method,
       headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
       signal: AbortSignal.timeout(10_000),
       cache: 'no-store',
     })
   } catch {
-    throw new PlatformCheckoutError(checkoutErrorCodes.providerRequestFailed)
+    return { status: 0, body: null, errorDetails: {} }
   }
 
-  const result = await response.json().catch(() => null)
-  if (!response.ok) throw new PlatformCheckoutError(failureCode, providerErrorDetails(response.status, result))
-  return result as T
+  const bodyText = await response.text().catch(() => '')
+  return {
+    status: response.status,
+    body: parseProviderJson(bodyText).value,
+    errorDetails: providerErrorDetails(response.status, bodyText, response.headers.get('x-razorpay-request-id') ?? undefined),
+  }
+}
+
+async function razorpayRequest<T>(
+  url: string,
+  authorization: string,
+  method: 'GET' | 'POST',
+  failureCode: CheckoutErrorCode,
+  payload?: unknown,
+): Promise<T> {
+  const response = await callRazorpay(url, authorization, method, payload)
+  if (response.status === 0) throw new PlatformCheckoutError(checkoutErrorCodes.providerRequestFailed)
+  if (!isSuccessStatus(response.status)) throw new PlatformCheckoutError(failureCode, response.errorDetails)
+  return response.body as T
 }
 
 async function cancelUnrecordedSubscription(authorization: string, providerSubscriptionId: string) {
@@ -88,16 +115,12 @@ async function getOrCreateProviderPlan(
   }
   if (cached?.provider_plan_id) return { providerPlanId: cached.provider_plan_id as string, amount }
 
-  const providerPlan = await razorpayRequest<{
-    id?: string
-    period?: string
-    interval?: number
-    item?: { amount?: number; currency?: string }
-  }>(
+  // Read-only authentication probe with the same credentials, sent before the plan request so a failure can be attributed.
+  const authProbe = await callRazorpay('https://api.razorpay.com/v1/payments?count=1', credentials.authorization, 'GET')
+  const planCreate = await callRazorpay(
     'https://api.razorpay.com/v1/plans',
     credentials.authorization,
     'POST',
-    checkoutErrorCodes.providerPlanCreateFailed,
     {
       period: interval,
       interval: 1,
@@ -110,6 +133,22 @@ async function getOrCreateProviderPlan(
       notes: { flow: 'jd_creatorhub_platform_subscription', platform_plan_id: plan.id, billing_interval: interval },
     },
   )
+
+  if (!isSuccessStatus(planCreate.status)) {
+    throw new PlatformCheckoutError(classifyPlanCreateFailure(authProbe.status, planCreate.status), {
+      ...planCreate.errorDetails,
+      authProbeStatus: authProbe.status,
+      authProbeErrorCode: authProbe.errorDetails.providerErrorCode,
+      keyIdMasked: maskRazorpayKeyId(credentials.keyId),
+    })
+  }
+
+  const providerPlan = planCreate.body as {
+    id?: string
+    period?: string
+    interval?: number
+    item?: { amount?: number; currency?: string }
+  } | null
 
   if (!providerPlan?.id || !razorpayPlanIdPattern.test(providerPlan.id)
     || providerPlan.period !== interval || Number(providerPlan.interval) !== 1
