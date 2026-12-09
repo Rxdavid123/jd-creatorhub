@@ -1,4 +1,4 @@
-export const AI_STUDIO_MODEL = 'openai/gpt-6.2-sol-fast'
+export const AI_STUDIO_MODEL = 'nvidia/nemotron-3.5-lightning-free'
 export const AI_STUDIO_MAX_FIELD_CHARS = 2000
 export const AI_STUDIO_MAX_TOTAL_CHARS = 6000
 
