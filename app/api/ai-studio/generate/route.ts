@@ -88,6 +88,7 @@ export async function POST(request: Request) {
       system,
       prompt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
+      reasoning: 'none',
       maxRetries: 1,
       abortSignal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     })
