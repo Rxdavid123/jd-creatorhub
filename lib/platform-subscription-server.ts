@@ -13,7 +13,7 @@ export type PlatformPlan = {
   quarterly_price_minor: number | null
   yearly_price_minor: number | null
   trial_days: number
-  is_published?: boolean
+  is_published: boolean
   archived_at?: string | null
   version?: number
   currency: string
@@ -137,7 +137,7 @@ export async function getCreatorPlatformBillingOverview(
       .or(`current_period_end.is.null,current_period_end.gt.${new Date().toISOString()}`)
       .maybeSingle(),
 
-    supabase.from('platform_subscription_plans').select(platformPlanFields).eq('is_active', true).order('display_order'),
+    supabase.from('platform_subscription_plans').select(platformPlanFields).eq('is_active', true).eq('is_published', true).is('archived_at', null).order('display_order'),
     supabase
       .from('platform_billing_records')
       .select('id,amount_minor,currency,status,invoice_reference,billing_period_start,billing_period_end,invoice_url,created_at')

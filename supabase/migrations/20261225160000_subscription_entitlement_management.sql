@@ -36,6 +36,7 @@ alter table public.platform_razorpay_test_plans drop constraint if exists platfo
 alter table public.platform_razorpay_test_plans add constraint platform_razorpay_test_plans_billing_interval_check
   check (billing_interval in ('monthly', 'quarterly', 'yearly'));
 
+update public.platform_subscription_plans set quarterly_price_minor = 0 where slug = 'free';
 update public.platform_subscription_plans set slug = 'pro', name = 'Pro' where slug = 'professional';
 insert into public.platform_subscription_plans (slug, name, description, currency, display_order, monthly_price_minor, quarterly_price_minor, yearly_price_minor, is_published)
 values ('enterprise', 'Enterprise', 'A configurable plan for enterprise creator businesses.', 'INR', 4, null, null, null, false)
