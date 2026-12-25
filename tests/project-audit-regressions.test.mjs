@@ -29,11 +29,15 @@ test('public pricing matches the approved INR platform plan catalog', () => {
   for (const [slug, name, price] of [
     ['free', 'Free', '₹0'],
     ['starter', 'Starter', '₹499'],
-    ['pro', 'Pro', '₹999']
+    ['pro', 'Pro', '₹999'],
     ['business', 'Business', '₹2499'],
   ]) {
     assert.ok(landing.includes(`['${name}','${price}'`), `landing price missing ${name}`)
-    assert.match(pricingMigration, new RegExp(`\\('${slug}',`))
+    if (slug === 'pro') {
+      assert.match(planRenameMigration, /set slug = 'pro', name = 'Pro' where slug = 'professional'/)
+    } else {
+      assert.match(pricingMigration, new RegExp(`\\('${slug}',`))
+    }
   }
   assert.match(pricingMigration, /\('starter', 49900::bigint/)
   assert.match(pricingMigration, /\('professional', 99900::bigint/)
