@@ -10,7 +10,7 @@ const quickActions = [
 const workspaces = [
   { title: 'Products', description: 'Catalog and publishing', href: '/dashboard/products', icon: Package },
   { title: 'Orders', description: 'Purchases and fulfillment', href: '/dashboard/orders', icon: ShoppingBag },
-  { title: 'Customers', description: 'Customer workspace', href: '/dashboard/customers', icon: Users },
+  { title: 'Customers', description: 'Not available yet', href: '/dashboard/customers', icon: Users },
   { title: 'Revenue & usage', description: 'Analytics and plan limits', href: '/dashboard/billing', icon: CircleDollarSign },
 ]
 

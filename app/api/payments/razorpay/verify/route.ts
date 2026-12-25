@@ -41,9 +41,13 @@ export async function POST(request: Request) {
       const enrollment = await grantVerifiedCourseEnrollment(client, body.internal_order_id, body.razorpay_payment_id)
       if (!enrollment.enrollmentId) return NextResponse.json({ error: 'Payment verified, but course access could not be granted.' }, { status: 409 })
     }
-    const downloadToken = crypto.randomBytes(32).toString('hex')
+    const capabilitySecret = process.env.SUPABASE_SERVICE_ROLE_KEY
+    if (!capabilitySecret) return NextResponse.json({ error: 'Secure delivery is temporarily unavailable.' }, { status: 503 })
+    const downloadToken = crypto.createHmac('sha256', capabilitySecret)
+      .update(`${body.internal_order_id}:${orderItem.product_id}:${body.razorpay_payment_id}`)
+      .digest('hex')
     const tokenHash = crypto.createHash('sha256').update(downloadToken).digest('hex')
-    const { error: tokenError } = await client.from('download_tokens').insert({ token_hash: tokenHash, order_id: body.internal_order_id, product_id: orderItem.product_id, expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() })
+    const { error: tokenError } = await client.from('download_tokens').upsert({ token_hash: tokenHash, order_id: body.internal_order_id, product_id: orderItem.product_id, expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }, { onConflict: 'token_hash', ignoreDuplicates: true })
     if (tokenError) return NextResponse.json({ error: 'Payment verified, but secure delivery could not be prepared.' }, { status: 500 })
     return NextResponse.json({ ok: true, orderId: body.internal_order_id, productId: orderItem.product_id, downloadToken })
   } catch { return NextResponse.json({ error: 'Payment verification failed.' }, { status: 500 }) }

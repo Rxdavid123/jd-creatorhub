@@ -68,4 +68,8 @@ test('checkout recovery requires a confirmed same-store order and matching custo
   assert.match(checkouts, /\.eq\('store_id', store\.id\)\.in\('status', \['processing', 'fulfilled'\]\)/)
   assert.match(checkouts, /checkout\.customer_reference\.trim\(\)\.toLowerCase\(\) !== order\.customer_email\.trim\(\)\.toLowerCase\(\)/)
   assert.match(checkouts, /\.eq\('creator_id', user\.id\)/)
+  assert.match(checkouts, /\.is\('recovered_order_id', null\)/)
+  assert.match(checkouts, /This checkout was linked to another order/)
+  assert.match(checkouts, /\.is\('recovered_order_id', null\)/)
+  assert.match(checkouts, /This checkout was linked to another order/)
 })
