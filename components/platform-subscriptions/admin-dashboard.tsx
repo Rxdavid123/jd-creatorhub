@@ -14,10 +14,10 @@ type FeatureKey = 'storefront_custom_domain' | 'storefront_analytics' | 'storefr
 
 function emptyPlan(displayOrder: number): PlatformPlanInput {
   return {
-    slug: '', name: '', description: '', monthly_price_minor: null, yearly_price_minor: null, currency: 'INR',
+    slug: '', name: '', description: '', monthly_price_minor: null, quarterly_price_minor: null, yearly_price_minor: null, trial_days: 0, currency: 'INR',
     max_products: null, max_courses: null, max_booking_services: null, max_membership_plans: null, max_storage_bytes: null,
     storefront_custom_domain: null, storefront_analytics: null, storefront_remove_branding: null,
-    memberships_enabled: null, membership_analytics: null, is_active: true, display_order: displayOrder,
+    memberships_enabled: null, membership_analytics: null, is_active: true, is_published: true, display_order: displayOrder,
   }
 }
 
@@ -96,7 +96,7 @@ export function AdminSubscriptionsDashboard({ initial }: Props) {
     setDraft(current => ({ ...current, [key]: value }))
   }
 
-  function updateNullableInteger(key: keyof Pick<PlatformPlanInput, 'monthly_price_minor' | 'yearly_price_minor' | 'max_products' | 'max_courses' | 'max_booking_services' | 'max_membership_plans' | 'max_storage_bytes' | 'display_order'>, value: string) {
+  function updateNullableInteger(key: keyof Pick<PlatformPlanInput, 'monthly_price_minor' | 'quarterly_price_minor' | 'yearly_price_minor' | 'max_products' | 'max_courses' | 'max_booking_services' | 'max_membership_plans' | 'max_storage_bytes' | 'display_order'>, value: string) {
     if (value === '' && key !== 'display_order') {
       setDraft(current => ({ ...current, [key]: null }))
       return
@@ -203,7 +203,9 @@ export function AdminSubscriptionsDashboard({ initial }: Props) {
                 <PlanField label="Slug" value={draft.slug} onChange={value => updateField('slug', value)} required disabled={selectedPlan?.slug === 'free'} hint="Lowercase letters, numbers, and hyphens." />
                 <PlanField label="Currency" value={draft.currency} onChange={value => updateField('currency', value.toUpperCase())} required />
                 <PlanField label="Monthly price (minor units)" value={draft.monthly_price_minor ?? ''} onChange={value => updateNullableInteger('monthly_price_minor', value)} type="number" min={0} step={1} disabled={selectedPlan?.slug === 'free'} hint="Leave blank until pricing is approved." />
+                <PlanField label="Quarterly price (minor units)" value={draft.quarterly_price_minor ?? ''} onChange={value => updateNullableInteger('quarterly_price_minor', value)} type="number" min={0} step={1} disabled={selectedPlan?.slug === 'free'} hint="Leave blank until pricing is approved." />
                 <PlanField label="Yearly price (minor units)" value={draft.yearly_price_minor ?? ''} onChange={value => updateNullableInteger('yearly_price_minor', value)} type="number" min={0} step={1} disabled={selectedPlan?.slug === 'free'} hint="Leave blank until pricing is approved." />
+                <PlanField label="Free trial (days)" value={draft.trial_days} onChange={value => updateField('trial_days', Number(value))} type="number" min={0} step={1} hint="Set to 0 to disable trials." />
                 <PlanField label="Display order" value={draft.display_order} onChange={value => updateNullableInteger('display_order', value)} type="number" min={0} step={1} />
                 <PlanField label="Maximum products" value={draft.max_products ?? ''} onChange={value => updateNullableInteger('max_products', value)} type="number" min={0} step={1} />
                 <PlanField label="Maximum courses" value={draft.max_courses ?? ''} onChange={value => updateNullableInteger('max_courses', value)} type="number" min={0} step={1} />
@@ -217,7 +219,11 @@ export function AdminSubscriptionsDashboard({ initial }: Props) {
                 <FeatureSelect label="Membership analytics" value={draft.membership_analytics} onChange={value => updateField('membership_analytics', value)} />
                 <UiField orientation="horizontal" className="items-center gap-3 rounded-lg border border-border px-3 py-2">
                   <input id="plan-active" type="checkbox" checked={draft.is_active} disabled={selectedPlan?.slug === 'free'} onChange={event => updateField('is_active', event.target.checked)} className="size-4 accent-primary" />
-                  <FieldLabel htmlFor="plan-active">Active and available for new requests</FieldLabel>
+                  <FieldLabel htmlFor="plan-active">Active for existing subscriptions</FieldLabel>
+                </UiField>
+                <UiField orientation="horizontal" className="items-center gap-3 rounded-lg border border-border px-3 py-2">
+                  <input id="plan-published" type="checkbox" checked={draft.is_published} disabled={selectedPlan?.slug === 'free'} onChange={event => updateField('is_published', event.target.checked)} className="size-4 accent-primary" />
+                  <FieldLabel htmlFor="plan-published">Published for new signups</FieldLabel>
                 </UiField>
               </FieldGroup>
               <UiField className="mt-4">
