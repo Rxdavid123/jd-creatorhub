@@ -2,7 +2,7 @@ import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { isPlatformSuperAdmin } from '@/lib/platform-subscription-rules'
 
-export const platformPlanFields = 'id,slug,name,description,monthly_price_minor,yearly_price_minor,currency,max_products,max_courses,max_booking_services,max_membership_plans,max_storage_bytes,storefront_custom_domain,storefront_analytics,storefront_remove_branding,memberships_enabled,membership_analytics,is_active,display_order,created_at,updated_at'
+export const platformPlanFields = 'id,slug,name,description,monthly_price_minor,quarterly_price_minor,yearly_price_minor,trial_days,currency,max_products,max_courses,max_booking_services,max_membership_plans,max_storage_bytes,storefront_custom_domain,storefront_analytics,storefront_remove_branding,memberships_enabled,membership_analytics,is_active,is_published,archived_at,version,display_order,created_at,updated_at'
 
 export type PlatformPlan = {
   id: string
@@ -10,7 +10,12 @@ export type PlatformPlan = {
   name: string
   description: string
   monthly_price_minor: number | null
+  quarterly_price_minor: number | null
   yearly_price_minor: number | null
+  trial_days: number
+  is_published?: boolean
+  archived_at?: string | null
+  version?: number
   currency: string
   max_products: number | null
   max_courses: number | null
@@ -128,7 +133,7 @@ export async function getCreatorPlatformBillingOverview(
       .from('platform_subscriptions')
       .select(`id,creator_id,plan_id,status,billing_interval,billing_provider,started_at,current_period_start,current_period_end,cancel_at_period_end,canceled_at,created_at,plan:platform_subscription_plans(${platformPlanFields})`)
       .eq('creator_id', creatorId)
-      .in('status', ['pending', 'trialing', 'active', 'past_due'])
+      .in('status', ['pending', 'trialing', 'active', 'past_due', 'paused'])
       .or(`current_period_end.is.null,current_period_end.gt.${new Date().toISOString()}`)
       .maybeSingle(),
 
