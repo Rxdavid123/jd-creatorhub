@@ -2,6 +2,7 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
+import { PwaRuntime } from '@/components/pwa/pwa-runtime'
 
 const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
@@ -10,6 +11,12 @@ export const metadata: Metadata = {
   title: 'JD CreatorHub — Your creator business, one powerful platform',
   description: 'Create your storefront, sell digital products, offer memberships and appointments, manage customers and grow your creator business from one place.',
   generator: 'v0.app',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'JD CreatorHub',
+    statusBarStyle: 'black-translucent',
+  },
   icons: {
     icon: [
       {
@@ -31,10 +38,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: 'light dark',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: 'white' },
-    { media: '(prefers-color-scheme: dark)', color: 'black' },
-  ],
+  viewportFit: 'cover',
+  themeColor: '#2563eb',
 }
 
 export default function RootLayout({
@@ -46,6 +51,7 @@ export default function RootLayout({
     <html lang="en" className="bg-background">
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
         {children}
+        <PwaRuntime />
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
