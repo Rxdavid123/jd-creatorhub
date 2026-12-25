@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createClient as createSessionClient } from '@/lib/supabase/server'
 import { getRazorpayTestCredentials } from '@/lib/booking-payment-server'
+import { consumeDurableRateLimit, getIpRateLimitBucket } from '@/lib/server-rate-limit'
 
 function admin() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -24,6 +25,14 @@ export async function POST(request: Request) {
     const customerEmail = typeof body?.customerEmail === 'string' ? body.customerEmail.trim().slice(0, 320) : null
     if (!productId || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) return NextResponse.json({ error: 'Invalid product or quantity.' }, { status: 400 })
     if (customerEmail && (!customerEmail.includes('@') || customerEmail.length > 320)) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
+    const bucketKey = getIpRateLimitBucket(request, 'razorpay-checkout')
+    if (!bucketKey) return NextResponse.json({ error: 'Checkout is temporarily unavailable.' }, { status: 503 })
+    const minuteLimit = await consumeDurableRateLimit(bucketKey, 6, 60)
+    if (minuteLimit === 'unavailable') return NextResponse.json({ error: 'Checkout is temporarily unavailable.' }, { status: 503 })
+    if (minuteLimit === 'limited') return NextResponse.json({ error: 'Too many checkout requests. Try again shortly.' }, { status: 429 })
+    const hourLimit = await consumeDurableRateLimit(`${bucketKey}:hour`, 30, 3600)
+    if (hourLimit === 'unavailable') return NextResponse.json({ error: 'Checkout is temporarily unavailable.' }, { status: 503 })
+    if (hourLimit === 'limited') return NextResponse.json({ error: 'Too many checkout requests. Try again shortly.' }, { status: 429 })
     const { data: { user } } = await (await createSessionClient()).auth.getUser()
     const client = admin()
     const { data: checkout, error } = await client.rpc('create_public_checkout_order', { p_product_id: productId, p_quantity: quantity, p_customer_name: customerName, p_customer_email: user?.email || customerEmail })

@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { adminClient } from '@/lib/courses'
+import { consumeDurableRateLimit } from '@/lib/server-rate-limit'
 
 export async function GET() {
   const { data: { user } } = await (await createClient()).auth.getUser()
   if (!user || !user.email_confirmed_at) return NextResponse.json({ error: 'Sign in with a confirmed email to view your purchases.' }, { status: 401 })
+  const rateLimit = await consumeDurableRateLimit(`${user.id}:purchase-library`, 10, 60)
+  if (rateLimit === 'unavailable') return NextResponse.json({ error: 'Your purchase library is temporarily unavailable.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  if (rateLimit === 'limited') return NextResponse.json({ error: 'Too many purchase library requests. Try again shortly.' }, { status: 429, headers: { 'Cache-Control': 'no-store' } })
 
   try {
     const client = adminClient()

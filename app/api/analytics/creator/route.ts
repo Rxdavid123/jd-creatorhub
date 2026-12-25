@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getGrowthUser, NO_STORE } from '@/lib/growth/server'
 import { aggregateCreatorAnalytics, parseDateWindow, type AnalyticsItem, type AnalyticsOrder, type AnalyticsPayment } from '@/lib/creator-analytics'
+import { consumeDurableRateLimit } from '@/lib/server-rate-limit'
 
 export const dynamic = 'force-dynamic'
 const fail = (message: string, status: number) => NextResponse.json({ error: message }, { status, headers: NO_STORE })
@@ -8,6 +9,9 @@ const fail = (message: string, status: number) => NextResponse.json({ error: mes
 export async function GET(request: Request) {
   const { supabase, user } = await getGrowthUser()
   if (!user) return fail('Authentication required.', 401)
+  const rateLimit = await consumeDurableRateLimit(`${user.id}:creator-analytics`, 10, 60)
+  if (rateLimit === 'unavailable') return fail('Analytics are temporarily unavailable.', 503)
+  if (rateLimit === 'limited') return fail('Too many analytics requests. Try again shortly.', 429)
   const params = new URL(request.url).searchParams
   const window = parseDateWindow(params.get('from'), params.get('to'))
   if (!window) return fail('Choose a valid UTC date range of up to 366 days.', 400)
