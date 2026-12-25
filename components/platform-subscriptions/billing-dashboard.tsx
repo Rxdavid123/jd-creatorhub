@@ -202,7 +202,7 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
               <h2 className="text-3xl font-semibold tracking-tight">{currentPlan.name}</h2>
               <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">{currentPlan.description || 'Your current CreatorHub platform subscription.'}</p>
             </div>
-            <p className="text-lg font-semibold">{currentSubscription?.billing_interval === 'yearly' ? moneyLabel(currentPlan.yearly_price_minor, currentPlan.currency) : currentPlan.monthly_price_minor === null ? 'Price not set' : moneyLabel(currentPlan.monthly_price_minor, currentPlan.currency)}<span className="ml-1 text-sm font-normal text-muted-foreground">/ {currentSubscription?.billing_interval === 'yearly' ? 'year' : 'month'}</span></p>
+            <p className="text-lg font-semibold">{currentSubscription?.billing_interval === 'yearly' ? moneyLabel(currentPlan.yearly_price_minor, currentPlan.currency) : currentSubscription?.billing_interval === 'quarterly' ? moneyLabel(currentPlan.quarterly_price_minor, currentPlan.currency) : moneyLabel(currentPlan.monthly_price_minor, currentPlan.currency)}<span className="ml-1 text-sm font-normal text-muted-foreground">/ {currentSubscription?.billing_interval === 'yearly' ? 'year' : currentSubscription?.billing_interval === 'quarterly' ? 'quarter' : 'month'}</span></p>
           </div>
           <div className="mt-6 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
             <div><p className="text-xs text-muted-foreground">Started</p><p className="mt-1 text-sm font-medium">{dateLabel(currentSubscription?.started_at)}</p></div>
@@ -245,6 +245,7 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
             return <article key={plan.id} className={`flex flex-col rounded-2xl border bg-card p-5 ${isCurrent ? 'border-primary/60 shadow-sm' : 'border-border'}`}>
               <div className="flex items-start justify-between gap-2"><div><h3 className="font-semibold">{plan.name}</h3><p className="mt-1 min-h-10 text-sm leading-5 text-muted-foreground">{plan.description || 'Platform plan'}</p></div>{isCurrent && <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">Current</span>}</div>
               <p className="mt-5 text-xl font-semibold">{price}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Quarterly: {moneyLabel(plan.quarterly_price_minor, plan.currency)}</p>
               <p className="mt-1 text-xs text-muted-foreground">Yearly: {moneyLabel(plan.yearly_price_minor, plan.currency)}</p>
               <div className="mt-5 border-y border-border py-1">
                 <PlanLimitLine label="Products" limit={plan.max_products} />
@@ -255,8 +256,9 @@ export function BillingDashboard({ initial, canManagePlatform }: Props) {
               </div>
               <FeatureList plan={plan} />
               <div className="mt-auto flex flex-col gap-2 pt-5">
-                {currentPlan.slug === 'free' && !isCurrent && ((plan.monthly_price_minor ?? 0) > 0 || (plan.yearly_price_minor ?? 0) > 0) ? <>
+                {currentPlan.slug === 'free' && !isCurrent && ((plan.monthly_price_minor ?? 0) > 0 || (plan.quarterly_price_minor ?? 0) > 0 || (plan.yearly_price_minor ?? 0) > 0) ? <>
                   {typeof plan.monthly_price_minor === 'number' && plan.monthly_price_minor > 0 && <RazorpaySubscriptionCheckoutButton planId={plan.id} planName={plan.name} interval="monthly" priceLabel={`${moneyLabel(plan.monthly_price_minor, plan.currency)} / month`} disabled={busy || Boolean(pendingRequest)} />}
+                  {typeof plan.quarterly_price_minor === 'number' && plan.quarterly_price_minor > 0 && <RazorpaySubscriptionCheckoutButton planId={plan.id} planName={plan.name} interval="quarterly" priceLabel={`${moneyLabel(plan.quarterly_price_minor, plan.currency)} / quarter`} disabled={busy || Boolean(pendingRequest)} />}
                   {typeof plan.yearly_price_minor === 'number' && plan.yearly_price_minor > 0 && <RazorpaySubscriptionCheckoutButton planId={plan.id} planName={plan.name} interval="yearly" priceLabel={`${moneyLabel(plan.yearly_price_minor, plan.currency)} / year`} disabled={busy || Boolean(pendingRequest)} />}
                   <p className="text-center text-xs leading-5 text-muted-foreground">Razorpay Test Mode · Plan changes after server-verified payment</p>
                 </> : <button type="button" disabled={isCurrent || busy || Boolean(pendingRequest)} onClick={() => void submitRequest('plan_change', plan)} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">

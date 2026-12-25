@@ -6,6 +6,9 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  outputFileTracingIncludes: {
+    '/**': ['./.v0-cms/**/*.md'],
+  },
   async headers() {
     return [{
       source: '/:path*',

@@ -3,6 +3,7 @@ export const platformSubscriptionStatuses = [
   'trialing',
   'active',
   'past_due',
+  'paused',
   'canceled',
   'expired',
 ] as const
@@ -11,9 +12,10 @@ export type PlatformSubscriptionStatus = (typeof platformSubscriptionStatuses)[n
 
 const allowedStatusTransitions: Record<PlatformSubscriptionStatus, readonly PlatformSubscriptionStatus[]> = {
   pending: ['trialing', 'active', 'canceled', 'expired'],
-  trialing: ['active', 'past_due', 'canceled', 'expired'],
-  active: ['past_due', 'canceled'],
-  past_due: ['active', 'canceled', 'expired'],
+  trialing: ['active', 'past_due', 'paused', 'canceled', 'expired'],
+  active: ['past_due', 'paused', 'canceled'],
+  past_due: ['active', 'paused', 'canceled', 'expired'],
+  paused: ['active', 'past_due', 'canceled', 'expired'],
   canceled: [],
   expired: [],
 }
@@ -47,7 +49,9 @@ export type PlatformPlanInput = {
   name: string
   description: string
   monthly_price_minor: number | null
+  quarterly_price_minor: number | null
   yearly_price_minor: number | null
+  trial_days: number
   currency: string
   max_products: number | null
   max_courses: number | null
@@ -60,6 +64,7 @@ export type PlatformPlanInput = {
   memberships_enabled: boolean | null
   membership_analytics: boolean | null
   is_active: boolean
+  is_published: boolean
   display_order: number
 }
 
@@ -90,6 +95,7 @@ export function parsePlatformPlanInput(body: unknown): { value: PlatformPlanInpu
 
   const integerFields = [
     'monthly_price_minor',
+    'quarterly_price_minor',
     'yearly_price_minor',
     'max_products',
     'max_courses',
@@ -99,6 +105,9 @@ export function parsePlatformPlanInput(body: unknown): { value: PlatformPlanInpu
   ] as const
   for (const key of integerFields) {
     if (!nullableSafeInteger(body[key])) return { error: 'Prices and limits must be non-negative whole numbers or unset.' }
+  }
+  if (!Number.isSafeInteger(body.trial_days) || Number(body.trial_days) < 0 || Number(body.trial_days) > 365) {
+    return { error: 'Trial duration must be a whole number between 0 and 365 days.' }
   }
 
   const featureFields = [
@@ -113,12 +122,13 @@ export function parsePlatformPlanInput(body: unknown): { value: PlatformPlanInpu
   }
 
   if (typeof body.is_active !== 'boolean') return { error: 'Choose whether the plan is active.' }
+  if (typeof body.is_published !== 'boolean') return { error: 'Choose whether the plan is published.' }
   if (!Number.isSafeInteger(body.display_order) || Number(body.display_order) < 0 || Number(body.display_order) > 10000) {
     return { error: 'Display order must be a whole number between 0 and 10,000.' }
   }
 
-  if (slug === 'free' && (body.monthly_price_minor !== 0 || body.yearly_price_minor !== 0 || body.is_active !== true)) {
-    return { error: 'The Free plan must remain active with zero monthly and yearly prices.' }
+  if (slug === 'free' && (body.monthly_price_minor !== 0 || body.quarterly_price_minor !== 0 || body.yearly_price_minor !== 0 || body.is_active !== true)) {
+    return { error: 'The Free plan must remain active with zero prices for every billing interval.' }
   }
 
   return {
@@ -127,7 +137,9 @@ export function parsePlatformPlanInput(body: unknown): { value: PlatformPlanInpu
       name,
       description,
       monthly_price_minor: body.monthly_price_minor as number | null,
+      quarterly_price_minor: body.quarterly_price_minor as number | null,
       yearly_price_minor: body.yearly_price_minor as number | null,
+      trial_days: Number(body.trial_days),
       currency,
       max_products: body.max_products as number | null,
       max_courses: body.max_courses as number | null,
@@ -140,6 +152,7 @@ export function parsePlatformPlanInput(body: unknown): { value: PlatformPlanInpu
       memberships_enabled: body.memberships_enabled as boolean | null,
       membership_analytics: body.membership_analytics as boolean | null,
       is_active: body.is_active,
+      is_published: body.is_published,
       display_order: Number(body.display_order),
     },
   }

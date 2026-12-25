@@ -250,13 +250,14 @@ export async function POST(request: Request) {
         if (payment && entity.status === 'captured'
           && Number(entity.amount) === Number(payment.amount_minor)
           && entity.currency === payment.currency) {
-          await client.rpc('mark_order_paid', {
+          const { data: marked, error: markError } = await client.rpc('mark_order_paid', {
             p_order_id: payment.order_id,
             p_provider_payment_id: entity.id,
             p_provider_order_id: providerOrderId,
             p_amount_minor: payment.amount_minor,
             p_currency: payment.currency,
           })
+          if (markError || marked !== true) throw new Error('digital_order_payment_confirmation_failed')
         }
       }
     }

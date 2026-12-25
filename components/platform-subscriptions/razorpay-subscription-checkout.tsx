@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Script from 'next/script'
 import { Loader2 } from 'lucide-react'
 
-type BillingInterval = 'monthly' | 'yearly'
+type BillingInterval = 'monthly' | 'quarterly' | 'yearly'
 type CheckoutResponse = {
   keyId?: string
   subscriptionId?: string
@@ -100,7 +100,7 @@ export function RazorpaySubscriptionCheckoutButton({
       aria-label={`Subscribe to ${planName} ${interval} for ${priceLabel} using Razorpay Test Mode`}
     >
       {busy ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : null}
-      {busy ? 'Opening secure checkout…' : `${interval === 'monthly' ? 'Monthly' : 'Yearly'} · ${priceLabel}`}
+      {busy ? 'Opening secure checkout…' : `${interval === 'monthly' ? 'Monthly' : interval === 'quarterly' ? 'Quarterly' : 'Yearly'} · ${priceLabel}`}
     </button>
     {error && <p role="alert" className="text-xs leading-5 text-destructive">{error}</p>}
   </div>
