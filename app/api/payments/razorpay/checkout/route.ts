@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createClient as createSessionClient } from '@/lib/supabase/server'
+import { getRazorpayTestCredentials } from '@/lib/booking-payment-server'
 
 function admin() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -10,10 +11,8 @@ function admin() {
 }
 
 function razorpayAuth() {
-  const id = process.env.RAZORPAY_KEY_ID
-  const secret = process.env.RAZORPAY_KEY_SECRET
-  if (!id || !secret) throw new Error('Payment service is not configured. Please try again later.')
-  return { id, header: `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}` }
+  const credentials = getRazorpayTestCredentials()
+  return { id: credentials.keyId, header: credentials.authorization }
 }
 
 export async function POST(request: Request) {

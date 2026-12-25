@@ -200,6 +200,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid webhook body.' }, { status: 400 })
   }
 
+  try {
+    getRazorpayTestCredentials()
+  } catch {
+    return NextResponse.json({ error: 'Razorpay Test Mode is not configured.' }, { status: 503 })
+  }
+
   let client: ReturnType<typeof admin>
   try {
     client = admin()
@@ -243,22 +249,27 @@ export async function POST(request: Request) {
           throw new Error('booking_payment_confirmation_failed')
         }
       } else {
-        const { data: payment } = await client.from('payments')
+        const { data: payment, error: paymentLookupError } = await client.from('payments')
           .select('order_id,amount_minor,currency')
+          .eq('provider', 'razorpay')
           .eq('provider_order_id', providerOrderId)
           .maybeSingle()
-        if (payment && entity.status === 'captured'
-          && Number(entity.amount) === Number(payment.amount_minor)
-          && entity.currency === payment.currency) {
-          const { data: marked, error: markError } = await client.rpc('mark_order_paid', {
-            p_order_id: payment.order_id,
-            p_provider_payment_id: entity.id,
-            p_provider_order_id: providerOrderId,
-            p_amount_minor: payment.amount_minor,
-            p_currency: payment.currency,
-          })
-          if (markError || marked !== true) throw new Error('digital_order_payment_confirmation_failed')
+        if (paymentLookupError || !payment) throw new Error('digital_order_payment_lookup_failed')
+        if (entity.status !== 'captured'
+          || !/^pay_[A-Za-z0-9]+$/.test(entity.id)
+          || !Number.isSafeInteger(Number(entity.amount))
+          || Number(entity.amount) !== Number(payment.amount_minor)
+          || entity.currency !== payment.currency) {
+          throw new Error('digital_order_payment_validation_failed')
         }
+        const { data: marked, error: markError } = await client.rpc('mark_order_paid', {
+          p_order_id: payment.order_id,
+          p_provider_payment_id: entity.id,
+          p_provider_order_id: providerOrderId,
+          p_amount_minor: payment.amount_minor,
+          p_currency: payment.currency,
+        })
+        if (markError || marked !== true) throw new Error('digital_order_payment_confirmation_failed')
       }
     }
 

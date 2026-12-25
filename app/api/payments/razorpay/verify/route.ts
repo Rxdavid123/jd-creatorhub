@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { courseMappingForProduct, grantVerifiedCourseEnrollment } from '@/lib/course-enrollment'
+import { getRazorpayTestCredentials } from '@/lib/booking-payment-server'
 
 function admin() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -21,10 +22,8 @@ export async function POST(request: Request) {
     const expected = signature(body.razorpay_order_id, body.razorpay_payment_id)
     const a = Buffer.from(expected); const b = Buffer.from(String(body.razorpay_signature))
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return NextResponse.json({ error: 'Invalid payment signature.' }, { status: 400 })
-    const keyId = process.env.RAZORPAY_KEY_ID
-    const keySecret = process.env.RAZORPAY_KEY_SECRET
-    if (!keyId || !keySecret) return NextResponse.json({ error: 'Payment verification is not configured.' }, { status: 500 })
-    const providerResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(body.razorpay_payment_id)}`, { headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}` } })
+    const credentials = getRazorpayTestCredentials()
+    const providerResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(body.razorpay_payment_id)}`, { headers: { Authorization: credentials.authorization } })
     const providerPayment = await providerResponse.json()
     if (!providerResponse.ok || providerPayment.order_id !== body.razorpay_order_id || providerPayment.status !== 'captured') return NextResponse.json({ error: 'Payment is not captured.' }, { status: 400 })
     const client = admin()
