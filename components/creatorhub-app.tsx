@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { ArrowRight, BarChart3, BookOpen, CalendarDays, Check, ChevronRight, Crown, CircleHelp, CreditCard, ExternalLink, Globe2, LayoutDashboard, Megaphone, Menu, MessageSquareText, Package, Play, Plus, Settings, ShoppingBag, Sparkles, Store, Users, X } from 'lucide-react'
+import { ArrowRight, BarChart3, Bell, BookOpen, CalendarDays, Check, ChevronRight, Crown, CircleHelp, CreditCard, ExternalLink, Globe2, LayoutDashboard, Megaphone, Menu, MessageSquareText, Package, Play, Plus, Settings, ShoppingBag, Sparkles, Store, Users, X } from 'lucide-react'
 import { OrdersDashboard } from '@/components/orders-dashboard'
 import { GrowthHubWorkspace } from '@/components/growth/growth-hub-workspace'
 import { AffiliateWorkspace } from '@/components/affiliates/affiliate-workspace'
@@ -20,6 +20,7 @@ const nav = [
   { label: 'Customers', href: '/dashboard/customers', icon: Users },
   { label: 'Orders', href: '/dashboard/orders', icon: ShoppingBag },
   { label: 'Billing', href: '/dashboard/billing', icon: CreditCard },
+  { label: 'Notifications', href: '/dashboard/communications', icon: Bell },
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3 },
   { label: 'Growth & Automation', href: '/dashboard/growth', icon: Megaphone },
   { label: 'Affiliates', href: '/dashboard/affiliates', icon: Users }, { label: 'Marketplace', href: '/dashboard/marketplace', icon: Users },
