@@ -11,6 +11,7 @@ import { AffiliateWorkspace } from '@/components/affiliates/affiliate-workspace'
 import { CreatorMarketplace } from '@/components/marketplace/creator-marketplace'
 import { MobileDashboardHome } from '@/components/dashboard/mobile-dashboard-home'
 import { InstallAppButton } from '@/components/pwa/install-app-button'
+import { CreatorAnalyticsDashboard } from '@/components/creator-analytics-dashboard'
 
 const nav = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
@@ -75,7 +76,7 @@ function DashboardPage({ section }: { section: string }) {
                 : section === 'courses' ? <div className="p-5 lg:p-8"><a className="font-semibold text-blue-600" href="/dashboard/courses">Open course workspace →</a></div>
                   : section === 'customers' ? <EmptyState title="Your customers will appear here after your first sale." text="Once someone purchases a product, you will be able to manage their details and relationship here." />
                     : section === 'orders' ? <OrdersDashboard />
-                      : section === 'analytics' ? <EmptyState title="Analytics will appear after your storefront receives visitors." text="Track visitors, product views, orders, revenue and conversion rate in one place." />
+                      : section === 'analytics' ? <CreatorAnalyticsDashboard />
                         : <MobileDashboardHome />}
     </main>
   </div>
