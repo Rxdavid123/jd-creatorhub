@@ -65,10 +65,10 @@ async function cancelUnrecordedSubscription(authorization: string, providerSubsc
 async function getOrCreateProviderPlan(
   admin: CheckoutAdminClient,
   credentials: RazorpayCredentials,
-  plan: { id: string; name: string; monthly_price_minor: number | string | null; yearly_price_minor: number | string | null; currency: string },
-  interval: 'monthly' | 'yearly',
+  plan: { id: string; name: string; monthly_price_minor: number | string | null; quarterly_price_minor: number | string | null; yearly_price_minor: number | string | null; currency: string },
+  interval: 'monthly' | 'quarterly' | 'yearly',
 ) {
-  const rawAmount = interval === 'monthly' ? plan.monthly_price_minor : plan.yearly_price_minor
+  const rawAmount = interval === 'monthly' ? plan.monthly_price_minor : interval === 'quarterly' ? plan.quarterly_price_minor : plan.yearly_price_minor
   const amount = Number(rawAmount)
   if (!Number.isSafeInteger(amount) || amount <= 0 || !/^[A-Z]{3}$/.test(plan.currency)) {
     throw new PlatformCheckoutError(checkoutErrorCodes.planPriceUnavailable)
@@ -99,8 +99,8 @@ async function getOrCreateProviderPlan(
     'POST',
     checkoutErrorCodes.providerPlanCreateFailed,
     {
-      period: interval,
-      interval: 1,
+      period: interval === 'quarterly' ? 'monthly' : interval,
+      interval: interval === 'quarterly' ? 3 : 1,
       item: {
         name: `JD CreatorHub ${plan.name} ${interval}`.slice(0, 100),
         amount,
@@ -112,7 +112,8 @@ async function getOrCreateProviderPlan(
   )
 
   if (!providerPlan?.id || !razorpayPlanIdPattern.test(providerPlan.id)
-    || providerPlan.period !== interval || Number(providerPlan.interval) !== 1
+    || providerPlan.period !== (interval === 'quarterly' ? 'monthly' : interval)
+    || Number(providerPlan.interval) !== (interval === 'quarterly' ? 3 : 1)
     || Number(providerPlan.item?.amount) !== amount || providerPlan.item?.currency !== plan.currency) {
     throw new PlatformCheckoutError(checkoutErrorCodes.providerPlanResponseInvalid)
   }
@@ -144,7 +145,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null
   const planId = typeof body?.planId === 'string' ? body.planId : ''
   const interval = body?.interval
-  if (!uuidPattern.test(planId) || (interval !== 'monthly' && interval !== 'yearly')) {
+  if (!uuidPattern.test(planId) || (interval !== 'monthly' && interval !== 'quarterly' && interval !== 'yearly')) {
     return NextResponse.json({ error: 'Choose an available plan and billing interval.' }, { status: 400 })
   }
 
@@ -169,9 +170,11 @@ export async function POST(request: Request) {
   let providerSubscriptionId = ''
   try {
     const { data: plan, error: planError } = await admin.from('platform_subscription_plans')
-      .select('id,slug,name,monthly_price_minor,yearly_price_minor,currency,is_active')
+      .select('id,slug,name,monthly_price_minor,quarterly_price_minor,yearly_price_minor,currency,is_active,is_published,archived_at')
       .eq('id', planId)
       .eq('is_active', true)
+      .eq('is_published', true)
+      .is('archived_at', null)
       .maybeSingle()
     if (planError) throw new PlatformCheckoutError(checkoutErrorCodes.planLookupFailed, databaseErrorDetails(planError))
     if (!plan || plan.slug === 'free') {
