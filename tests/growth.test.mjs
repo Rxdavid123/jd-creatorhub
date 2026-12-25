@@ -9,7 +9,7 @@ const [campaigns, segments, workflows, runs, checkouts, migration, growthServer]
   load('app/api/growth/workflows/route.ts'),
   load('app/api/growth/workflows/[workflowId]/runs/route.ts'),
   load('app/api/growth/checkouts/route.ts'),
-  load('supabase/migrations/20261226120000_creator_growth_automation.sql'),
+  load('supabase/migrations/20261225130000_creator_growth_automation.sql'),
   load('lib/growth/server.ts'),
 ])
 
