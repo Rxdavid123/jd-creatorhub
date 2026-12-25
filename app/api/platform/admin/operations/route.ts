@@ -19,7 +19,7 @@ export async function GET(request: Request) {
 
     const days = parseDateRangeDays(new URL(request.url).searchParams.get('days'))
     const since = new Date(Date.now() - days * 86_400_000).toISOString()
-    const [usersPage, stores, products, orders, payments, subscriptions, billing, tickets, incidents, audit, registrations] = await Promise.all([
+    const [usersPage, stores, products, orders, payments, subscriptions, billing, tickets, incidents, audit, registrations, publishedStores, publishedProducts, activeSubscriptions, cancellations] = await Promise.all([
       admin.auth.admin.listUsers({ page: 1, perPage: 100 }),
       admin.from('stores').select('id', { count: 'exact', head: true }),
       admin.from('products').select('id', { count: 'exact', head: true }),
@@ -31,9 +31,13 @@ export async function GET(request: Request) {
       admin.from('platform_admin_incidents').select('id,title,summary,severity,status,started_at,resolved_at,created_at').order('started_at', { ascending: false }).limit(50),
       admin.from('platform_admin_audit_logs').select('id,actor_id,action,target_type,target_id,reason,details,created_at').order('created_at', { ascending: false }).limit(100),
       admin.from('stores').select('user_id,created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(200),
+      admin.from('stores').select('id', { count: 'exact', head: true }).eq('is_published', true),
+      admin.from('products').select('id', { count: 'exact', head: true }).eq('status', 'published'),
+      admin.from('platform_subscriptions').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+      admin.from('platform_subscriptions').select('id', { count: 'exact', head: true }).not('canceled_at', 'is', null).gte('canceled_at', since),
     ])
 
-    const queryErrors = [stores.error, products.error, orders.error, payments.error, subscriptions.error, billing.error, tickets.error, incidents.error, audit.error, registrations.error]
+    const queryErrors = [stores.error, products.error, orders.error, payments.error, subscriptions.error, billing.error, tickets.error, incidents.error, audit.error, registrations.error, publishedStores.error, publishedProducts.error, activeSubscriptions.error, cancellations.error]
     if (queryErrors.some(Boolean) || usersPage.error) return NextResponse.json({ error: 'Unable to load admin data. Confirm the admin operations migration is applied.' }, { status: 503 })
 
     const totalUsers = usersPage.data.users.length
@@ -64,6 +68,8 @@ export async function GET(request: Request) {
         usersReturned: totalUsers, activeUsersReturned: currentUsers.length, suspendedUsersReturned: userRows.length - currentUsers.length,
         creators: stores.count ?? 0, stores: stores.count ?? 0, products: products.count ?? 0, orders: orders.count ?? 0,
         subscriptions: Object.fromEntries(memberships), openTickets: (tickets.data ?? []).filter(ticket => !['resolved', 'closed'].includes(ticket.status)).length,
+        publishedStores: publishedStores.count ?? 0, publishedProducts: publishedProducts.count ?? 0,
+        activeSubscriptions: activeSubscriptions.count ?? 0, cancellationsInRange: cancellations.count ?? 0,
       },
       revenue: { creatorGrossSales: creatorCurrencies, platformCollected: platformCurrencies, refundsByCurrency: revenue.map(row => ({ currency: row.currency, amountMinor: row.refundsMinor })), failedCreatorPayments: failedPayments.length, paidSubscriptionRecords: paidRows.length, refundedSubscriptionRecords: refunds.length },
       subscriptions: subscriptionRows,
