@@ -6,6 +6,7 @@ const checkout = fs.readFileSync('app/api/payments/razorpay/checkout/route.ts', 
 const downloads = fs.readFileSync('app/api/purchase-library/downloads/route.ts', 'utf8')
 const accountLibrary = fs.readFileSync('app/api/purchase-library/account/route.ts', 'utf8')
 const libraryUi = fs.readFileSync('components/account-purchase-library.tsx', 'utf8')
+const webhook = fs.readFileSync('app/api/webhooks/razorpay/route.ts', 'utf8')
 
 for (const text of [
   'customer_user_id uuid references auth.users(id)',
@@ -35,4 +36,7 @@ assert.match(downloads, /createSignedUrl\(file\.storage_path, SIGNED_URL_SECONDS
 assert.match(accountLibrary, /customer_user_id', user\.id/)
 assert.match(accountLibrary, /status', 'captured'/)
 assert.match(libraryUi, /api\/purchase-library\/downloads/)
-console.log('digital commerce account and download authorization checks passed')
+assert.match(webhook, /valid\(raw, signature\)/)
+assert.match(webhook, /entity\.status === 'captured'/)
+assert.match(webhook, /if \(markError \|\| marked !== true\) throw new Error\('digital_order_payment_confirmation_failed'\)/)
+console.log('digital commerce account, download, and webhook authorization checks passed')
