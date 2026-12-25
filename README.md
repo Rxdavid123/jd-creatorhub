@@ -4,7 +4,7 @@
 
 The migration history in `supabase/migrations/` is not fully synchronized with the remote Supabase migration registry. Do not treat the registry as a complete record of applied migrations.
 
-- Local migrations: 25 files. Remote registry rows: 13.
+- Local migrations: 37 files in the current checkout. The remote registry count and migration comparison below are from an earlier audit snapshot and must be rechecked against the target project before any migration is applied.
 - Only the three platform subscription migrations (`20261204130000`, `20261205110000`, `20261205140000`) match by version.
 - The other local migrations do not have matching registry rows under their versions. Some have same-named rows with different timestamps, and some have no registry row at all. Remote rows without a local file also exist.
 - The effects of the unmatched migrations have not all been verified against the live schema.

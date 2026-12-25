@@ -187,6 +187,10 @@ async function processPlatformSubscriptionEvent(client: ReturnType<typeof admin>
 }
 
 export async function POST(request: Request) {
+  if (!process.env.RAZORPAY_WEBHOOK_SECRET?.trim()) {
+    return NextResponse.json({ error: 'Webhook verification is not configured.' }, { status: 503 })
+  }
+
   const raw = await request.text()
   const signature = request.headers.get('x-razorpay-signature') || ''
   if (!valid(raw, signature)) return NextResponse.json({ error: 'Invalid webhook signature.' }, { status: 400 })
