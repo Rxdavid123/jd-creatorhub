@@ -1,5 +1,7 @@
 # JD CreatorHub staging migration execution plan
 
+> **Superseded:** Use `STAGING-EXECUTION-APPROVAL.md` for the current reviewed chain and supported Supabase CLI procedure. This earlier operator plan predates the baseline, scoped Storage prerequisite, and manual-order correction; do not execute its manual SQL Editor sequence.
+
 ## Safety gate
 
 This is an operator plan only. No remote SQL was executed and staging has not been modified. Before applying anything, confirm the target is exactly `jd-creatorhub-staging` (never production), inspect the read-only report in `supabase/diagnostics/staging_migration_audit.sql`, check every statement in the Supabase project dashboard, and take/confirm a restorable staging backup. The user-reported absent `supabase_migrations.schema_migrations` ledger prevents reliable comparison of applied migration versions. Do **not** create that table, mark migrations applied manually, or apply this sequence until the Supabase CLI/dashboard explains the missing ledger and establishes the correct history strategy. A missing relation is not enough evidence to infer the reason.

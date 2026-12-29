@@ -15,6 +15,8 @@ SELECT
 -- Compares repository filenames, not file contents, to the Supabase CLI history table.
 WITH expected(version, filename) AS (
   VALUES
+    ('20261008000000','20261008000000_create_core_baseline.sql'),
+    ('20261008000001','20261008000001_provision_creator_and_product_storage.sql'),
     ('20261009000000','20261009000000_create_product_files.sql'),
     ('20261011000000','20261011000000_create_orders.sql'),
     ('20261013000000','20261013000000_add_manual_order_creation.sql'),
@@ -52,7 +54,8 @@ WITH expected(version, filename) AS (
     ('20261227090000','20261227090000_repair_product_files_prerequisite.sql'),
     ('20261227100000','20261227100000_digital_commerce_foundation.sql'),
     ('20261227110000','20261227110000_digital_commerce_security_repair.sql'),
-    ('20261228110000','20261228110000_security_abuse_controls.sql')
+    ('20261228110000','20261228110000_security_abuse_controls.sql'),
+    ('20261229120000','20261229120000_fix_manual_order_product_status.sql')
 ), recorded AS (
   SELECT version::text AS version
   FROM supabase_migrations.schema_migrations
