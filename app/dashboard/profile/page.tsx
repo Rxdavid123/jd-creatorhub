@@ -1,2 +1,5 @@
-import { DashboardApp } from '@/components/creatorhub-app'
-export default function Page() { return <DashboardApp /> }
+import { redirect } from 'next/navigation'
+
+export default function Page() {
+  redirect('/dashboard/store')
+}

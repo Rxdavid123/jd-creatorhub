@@ -23,7 +23,9 @@ const basePlan = {
   name: 'Free',
   description: '',
   monthly_price_minor: 0,
+  quarterly_price_minor: 0,
   yearly_price_minor: 0,
+  trial_days: 0,
   currency: 'INR',
   max_products: null,
   max_courses: null,
@@ -36,6 +38,7 @@ const basePlan = {
   memberships_enabled: null,
   membership_analytics: null,
   is_active: true,
+  is_published: true,
   display_order: 0,
 }
 
@@ -61,6 +64,8 @@ test('subscription status transitions cannot reopen terminal states', () => {
   assert.equal(canTransitionSubscriptionStatus('pending', 'active'), true)
   assert.equal(canTransitionSubscriptionStatus('active', 'past_due'), true)
   assert.equal(canTransitionSubscriptionStatus('past_due', 'active'), true)
+  assert.equal(canTransitionSubscriptionStatus('active', 'paused'), true)
+  assert.equal(canTransitionSubscriptionStatus('paused', 'active'), true)
   assert.equal(canTransitionSubscriptionStatus('active', 'expired'), false)
   assert.equal(canTransitionSubscriptionStatus('canceled', 'active'), false)
   assert.equal(canTransitionSubscriptionStatus('expired', 'trialing'), false)

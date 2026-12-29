@@ -43,3 +43,4 @@ html { scroll-behavior: smooth; }
 body { @apply bg-background text-foreground; font-family: var(--font-sans); }
 button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
 button, a { transition: all 160ms ease; }
+.mobile-nav-safe-area { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }

@@ -18,7 +18,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
   const { data, error } = await (await createClient()).from('courses').select('*,course_sections(id,course_lessons(id)),course_product_links(product_id,products(id,name,price,currency,status))').eq('owner_id', user.id).neq('status', 'deleted').order('updated_at', { ascending: false })
   if (error) {
-    console.error('[v0] courses list failed', { userId: user.id, code: error.code, message: error.message, details: error.details, hint: error.hint })
+    console.error('[v0] courses list failed', { userId: user.id, code: error.code })
     return NextResponse.json({ error: 'Unable to load your courses.', diagnostic: { code: error.code } }, { status: 400 })
   }
   console.info('[v0] courses list', { userId: user.id, count: data?.length || 0, linkedCount: data?.filter(course => Array.isArray(course.course_product_links) && course.course_product_links.length > 0).length || 0 })
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     if (error.code === '23514' && error.message.includes('platform_plan_limit_reached')) {
       return NextResponse.json({ error: 'Your current course limit has been reached. Review plans at /dashboard/billing.' }, { status: 409 })
     }
-    return NextResponse.json({ error: error.code === '23505' ? 'That slug is already in use.' : error.message }, { status: 400 })
+    return NextResponse.json({ error: error.code === '23505' ? 'That slug is already in use.' : 'Unable to create the course.' }, { status: error.code === '23505' ? 409 : 500 })
   }
   return NextResponse.json({ course: data }, { status: 201 })
 }
@@ -54,6 +54,6 @@ export async function PATCH(request: Request) {
     if (Number(parsed.value.price_minor) > 0 && !link) return NextResponse.json({ error: 'Link a matching product before publishing a paid course.' }, { status: 400 })
   }
   const { data, error } = await client.from('courses').update({ ...parsed.value, published_at: parsed.value.status === 'published' ? new Date().toISOString() : null }).eq('id', id).eq('owner_id', user.id).select().single()
-  if (error) return NextResponse.json({ error: error.code === '23505' ? 'That slug is already in use.' : error.message }, { status: 400 })
+  if (error) return NextResponse.json({ error: error.code === '23505' ? 'That slug is already in use.' : 'Unable to update the course.' }, { status: error.code === '23505' ? 409 : 500 })
   return NextResponse.json({ course: data })
 }

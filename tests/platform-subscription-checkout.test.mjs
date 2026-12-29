@@ -132,7 +132,8 @@ test('route keeps Razorpay failures as errors instead of silently returning null
 })
 
 test('route validates provider plan and subscription responses without weakening the checks', () => {
-  assert.match(checkoutRoute, /providerPlan\.period !== interval \|\| Number\(providerPlan\.interval\) !== 1/)
+  assert.ok(checkoutRoute.includes("providerPlan.period !== (interval === 'quarterly' ? 'monthly' : interval)"))
+  assert.ok(checkoutRoute.includes("Number(providerPlan.interval) !== (interval === 'quarterly' ? 3 : 1)"))
   assert.match(checkoutRoute, /Number\(providerPlan\.item\?\.amount\) !== amount \|\| providerPlan\.item\?\.currency !== plan\.currency/)
   assert.match(checkoutRoute, /providerSubscription\.plan_id !== providerPlanId/)
   assert.match(checkoutRoute, /\['created', 'authenticated', 'pending'\]\.includes\(providerSubscription\.status \|\| ''\)/)

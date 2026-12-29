@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getRazorpayTestCredentials } from '@/lib/booking-payment-server'
+import { consumeDurableRateLimit } from '@/lib/server-rate-limit'
 import { createPlatformSubscriptionAdminClient, getPlatformUserContext } from '@/lib/platform-subscription-server'
 import {
   matchesCapturedRazorpaySubscriptionPayment,
@@ -244,6 +245,10 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: 'Test Mode status refresh is temporarily unavailable.' }, 503)
   }
+
+  const rateLimit = await consumeDurableRateLimit(`${user.id}:subscription-sync`, 1, 60)
+  if (rateLimit === 'unavailable') return json({ error: 'Status refresh is temporarily unavailable.' }, 503)
+  if (rateLimit === 'limited') return json({ error: 'Status was refreshed recently. Try again in a minute.' }, 429)
 
   try {
     const admin = createPlatformSubscriptionAdminClient()

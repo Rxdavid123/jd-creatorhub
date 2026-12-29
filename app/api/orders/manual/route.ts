@@ -23,7 +23,10 @@ export async function POST(request: Request) {
     p_customer_email: typeof body?.customerEmail === 'string' ? body.customerEmail : null,
     p_items: normalized,
   })
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  if (error) {
+    console.error('[manual-order] create failed', { userId: user.id, code: error.code })
+    return NextResponse.json({ error: 'Unable to create the manual order.' }, { status: 400 })
+  }
   return NextResponse.json({ id: orderId }, { status: 201 })
 }
 
@@ -34,6 +37,9 @@ export async function PATCH(request: Request) {
   const body = await request.json().catch(() => null) as { orderId?: unknown; status?: unknown } | null
   if (typeof body?.orderId !== 'string' || typeof body.status !== 'string' || !allowedStatuses.has(body.status)) return NextResponse.json({ error: 'Invalid order status update.' }, { status: 400 })
   const { error } = await authClient.from('orders').update({ status: body.status }).eq('id', body.orderId)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    console.error('[manual-order] status update failed', { userId: user.id, code: error.code })
+    return NextResponse.json({ error: 'Unable to update the order status.' }, { status: 500 })
+  }
   return NextResponse.json({ ok: true })
 }
