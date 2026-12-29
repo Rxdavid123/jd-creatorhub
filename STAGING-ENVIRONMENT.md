@@ -1,132 +1,73 @@
-# JD CreatorHub — Staging Environment Runbook
+# JD CreatorHub — Staging Environment Status
 
-This is a preparation guide only. No SQL, migration, Supabase project, Razorpay account, Vercel setting, deployment, or pull request was changed during this work.
+Preparation only: no Vercel variable values or scopes were changed, no deployment was triggered, and no SQL or migration was executed. Do not regard staging as launch-ready until the operator checks in the setup guide are complete.
 
-## Environment variables found in application code
+## What was inspected
 
-| Variable | Purpose | Preview | Production |
+- Repository: Next.js App Router, TypeScript, `pnpm@12.3.4`, Next.js 16.5.2; Vercel project is `jd-creatorhub-` (project ID matches this repository’s Vercel connection), root directory `.`, Node.js 24.x, framework preset Next.js. Vercel reports its default install command and `npm run build`/`next build`; use the repo package manager and `pnpm build`.
+- App config: public Supabase client uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (fallback `NEXT_PUBLIC_SUPABASE_ANON_KEY`). Server/admin operations use `SUPABASE_URL` (fallback to public URL) and `SUPABASE_SERVICE_ROLE_KEY`. Referral attribution also needs `SUPABASE_JWT_SECRET`.
+- Auth: email/password signup uses `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` if set, otherwise the current browser origin plus `/auth/callback`. Password reset redirects through `/auth/callback?next=/dashboard/profile`. Logout is an in-app redirect to `/login`; there is no separate Supabase logout redirect setting in the current flow.
+- Payments: app obtains credentials from `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` through a Test-Mode-only guard. Webhooks require `RAZORPAY_WEBHOOK_SECRET`. Checkout, verification and the webhook are implemented; no real transaction was made.
+- Active code also references optional booking-email settings `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_EMAIL_DOMAIN`. `API_KEY` and the `POSTGRES_*` variables shown in the Vercel inventory were not found in active application runtime code (the super-admin local script separately uses `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`).
+- The repository contains **38** timestamped SQL migration files, not 37. See [STAGING-MIGRATION-VERIFICATION.md](./STAGING-MIGRATION-VERIFICATION.md) for the ordered inventory and dependency blockers.
+
+## Staging Supabase project
+
+The requested project already exists:
+
+- Name: `jd-creatorhub-staging`
+- Project reference: `jkqlpvdauuqlpxcridoc`
+- Region: `eu-west-1`
+- Metadata status: `ACTIVE_HEALTHY` (metadata checked 2026-12-29)
+- API URL format: `https://jkqlpvdauuqlpxcridoc.supabase.co`
+
+Only project metadata was inspected. No staging schema, migration ledger, Auth settings, buckets, policies, keys, or data were inspected. A connected Supabase schema lookup did not return a schema. Therefore database readiness and whether this project has the expected isolated state are **unverified**. Do not assume an active/healthy project has been initialized for this application.
+
+## Vercel environment inventory (names/scopes only)
+
+A read-only Vercel inspection found the project `jd-creatorhub-` and the following relevant scope facts. Values were not intentionally inspected or copied into this document:
+
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_JWT_SECRET` are each listed with **Production, Preview, and Development** scope. No distinct staging-only Preview entry was visible for these names. Treat Preview as **not proven isolated** until an authorized operator inspects the actual environment-specific bindings and separates them.
+- `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are listed for **Preview**. `RAZORPAY_WEBHOOK_SECRET` is listed for **Production and Preview**. The values and whether each matches the same Test Mode account were not checked.
+- `RESEND_API_KEY`, `RESEND_EMAIL_DOMAIN`, and `API_KEY` are listed for all three environments. `RESEND_FROM_EMAIL` was not present in the listing, although the application reads it for booking email delivery.
+- `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` was not present in the Vercel environment listing. Current code falls back to the current origin when it is unset.
+
+This inventory does **not** establish whether the configured Supabase URL/keys point to staging or production. Before enabling a Preview deployment, an authorized maintainer must inspect the values privately and ensure every Preview Supabase setting points only to the staging project. No values or scopes were changed because explicit approval to modify existing Vercel settings was not given. Preserve Production entries.
+
+## Exact environment-variable contract
+
+| Variable | Required for | Browser-visible? | Staging/Preview value policy |
 | --- | --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Browser/server Supabase project URL | **Required; staging project URL** | **Required; production project URL** |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public Supabase client key (preferred) | Required unless anon key is used | Required unless anon key is used |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Legacy public client key fallback | Set only if publishable key is not used | Set only if publishable key is not used |
-| `SUPABASE_URL` | Server-side Supabase project URL; admin code falls back to public URL | Required by convention; same staging project | Required by convention; same production project |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only privileged Supabase access for admin routes, storage, and payment fulfillment | Required; staging project service-role key only | Required; production project service-role key only |
-| `SUPABASE_JWT_SECRET` | Server-side signing/verification for affiliate attribution cookies | Required for affiliate click tracking | Required for affiliate click tracking |
-| `RAZORPAY_KEY_ID` | Razorpay API key ID | Required; must be `rzp_test_...` | Current application also requires `rzp_test_...`; do not use live credentials without a separate approved code/release change |
-| `RAZORPAY_KEY_SECRET` | Server-side Razorpay API secret | Required; Test Mode pair only | Required for current test-only payment behavior; keep server-only |
-| `RAZORPAY_WEBHOOK_SECRET` | HMAC verification secret configured on the Razorpay webhook | Required for webhook handling; use the staging Test Mode webhook secret | Required for webhook handling; because current code rejects live key IDs, use a Test Mode webhook secret until live mode is explicitly supported |
-| `RESEND_API_KEY` | Server-side email delivery for booking notifications | Required only to send those emails | Required only to send those emails |
-| `RESEND_FROM_EMAIL` | Sender address used by booking notifications | Required when email delivery is enabled | Required when email delivery is enabled |
-| `RESEND_EMAIL_DOMAIN` | Sender-domain configuration passed to email validation | Required when email delivery is enabled | Required when email delivery is enabled |
-| `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` | Optional signup email redirect override; when absent signup uses the current browser origin plus `/auth/callback` | Prefer unset; if set, use the exact Preview callback URL | Prefer unset; if set, use the exact Production callback URL |
-| `NODE_ENV`, `VERCEL_ENV`, `NEXT_RUNTIME`, `VERCEL_GIT_COMMIT_SHA` | Framework/deployment diagnostics and cookie behavior | Vercel/framework supplied; do not hand-copy | Vercel/framework supplied; do not hand-copy |
+| `NEXT_PUBLIC_SUPABASE_URL` | Browser Supabase client | Yes | Staging API URL above |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser Supabase client (preferred) | Yes | Staging publishable key |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional fallback if publishable key is not used | Yes | Staging anon key only; prefer one public key |
+| `SUPABASE_URL` | Server/admin Supabase operations | No | Same staging URL as public URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-side privileged DB/storage work | **Never** | Staging project service-role key only |
+| `SUPABASE_JWT_SECRET` | Referral cookie signing and IP bucket hashing | **Never** | Staging project JWT secret only |
+| `RAZORPAY_KEY_ID` | Checkout and provider verification | Sent to checkout client as public key ID | Test key ID beginning `rzp_test_` only |
+| `RAZORPAY_KEY_SECRET` | Server-side Razorpay API/signature operations | **Never** | Matching Test Mode key secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Webhook signature verification | **Never** | Secret for the staging Test Mode webhook endpoint |
+| `RESEND_API_KEY` | Optional booking email delivery | **Never** | Separate/approved Preview credential if email is tested |
+| `RESEND_FROM_EMAIL` | Optional booking email sender | No | A verified sender identity, if email is enabled |
+| `RESEND_EMAIL_DOMAIN` | Optional booking email validation | No | Approved sender domain, if email is enabled |
+| `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` | Optional signup callback override | Yes | Prefer unset; otherwise exact Preview origin plus `/auth/callback` |
 
-There is no separate Storage credential or application-base-URL environment variable in active app code. Storage uses the corresponding Supabase project and its client credentials. `SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_URL` must identify the same environment. `API_KEY` is not referenced by active source code and is not part of this app configuration list.
+Vercel-provided values such as `VERCEL_ENV`, `VERCEL_URL`, `VERCEL_GIT_COMMIT_SHA`, and `NEXT_RUNTIME` are runtime metadata, not hand-maintained app secrets. The local `.env.example` documents only app variables; do not add real values to it. `API_KEY` and `POSTGRES_*` are not part of this app’s current runtime environment contract.
 
-The application’s public Supabase client references only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. No browser code references `SUPABASE_SERVICE_ROLE_KEY`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, or `SUPABASE_JWT_SECRET`. Never rename a secret with a `NEXT_PUBLIC_` prefix or pass it in a client component/response.
+Local migrations create `product-files`, `course-files`, and `creator-private-attachments`. Subscription storage-quota logic also references `creator-assets`, but no local migration creates that bucket; its provisioning and policies are an external prerequisite to verify.
 
-## Separate Supabase projects in Vercel
+## Required manual setup and verification
 
-1. Create or select a **dedicated staging Supabase project**. Do not reuse the Production project URL, keys, Storage buckets, Auth users, or payment data.
-2. In Vercel Project Settings → Environment Variables, create the variables above with **Preview-only** scope and staging values. Scope Preview variables to Preview deployments, not Production. If branch-specific scopes are available, scope the staging values to the intended staging branch as well.
-3. In the **Production** scope, set the same variable names to the separate Production project values. Do not copy staging secrets into Production or production secrets into Preview.
-4. Prefer `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`; the client supports `NEXT_PUBLIC_SUPABASE_ANON_KEY` as a fallback. Do not set both unless you have a deliberate rotation/compatibility reason.
-5. Keep `SUPABASE_SERVICE_ROLE_KEY`, Razorpay secrets, and Resend credentials server-only. Verify the Vercel variable’s scope and sensitivity before saving.
-6. Confirm the Storage buckets and policies in each project independently. The migrations name `product-files`, `course-files`, and `creator-assets`; paid product files must remain private. The repository does not prove that either remote project currently has the expected buckets or policies.
-7. Redeploy the relevant Preview after changing environment variables. Validate Preview using only staging Supabase data and test payments.
+1. Follow [STAGING-SETUP-GUIDE.md](./STAGING-SETUP-GUIDE.md). It covers the separate Vercel Preview values, Supabase Auth callback allow-list, Test Mode webhook, migration approval, and safe application checks.
+2. Use [STAGING-MIGRATION-VERIFICATION.md](./STAGING-MIGRATION-VERIFICATION.md) to reconcile all 38 local files with the **staging** schema and migration ledger. A local file order is not proof of the remote migration state.
+3. Keep Production variable values and scope intact. Do not use staging secrets in Production or production credentials in Preview.
+4. Do not apply migrations until baseline dependencies and staging drift have been reviewed. No `supabase db push`, reset, ledger repair, or remote SQL was run in this preparation.
+5. Do not enable Razorpay Live Mode. The current payment helper explicitly rejects a non-test key ID.
 
-## Supabase Auth redirect configuration
+## Safe health check
 
-The app’s OAuth/email code-exchange endpoint is `GET /auth/callback`. Signup uses `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` if set; otherwise it derives the callback origin from the current browser. Password-reset mail uses the current origin and redirects through `/auth/callback?next=/dashboard/profile`.
+There is no dedicated public health endpoint in the repository. Do not add one that exposes database or configuration detail. For a Preview URL, use the browser for the landing page and signup; expect unauthenticated access to protected account APIs to return an appropriate 401, not credentials or stack traces. After a staging test user is confirmed, verify a scoped read/write workflow and private file authorization using test data. Use server/deployment logs for configuration diagnosis and inspect only redacted status/error messages. Never make a public endpoint return environment values, project keys, raw SQL errors, database credentials, webhook secrets, or service-role data.
 
-For Supabase **Authentication → URL Configuration** in the staging project:
+## Readiness
 
-- Set **Site URL** to the canonical staging Preview deployment URL, e.g. `https://<staging-preview-host>`.
-- Add the exact allowed redirect URL `https://<staging-preview-host>/auth/callback`.
-- If each deployment gets a changing preview hostname, add an appropriately restricted Preview wildcard supported by Supabase, e.g. `https://*-<team-or-project-preview-suffix>.vercel.app/auth/callback`; use the actual Vercel hostname pattern, not a broad `https://**` wildcard.
-- Add `http://localhost:3000/auth/callback` only if local development is needed.
-- Add the Production canonical domain and its `/auth/callback` only to the Production Supabase project. Do not point staging Auth redirects at Production.
-
-If setting `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` explicitly, Preview must use `https://<staging-preview-host>/auth/callback` and Production must use `https://<production-domain>/auth/callback`. Leaving it unset is safer for multiple Preview hostnames because the app derives the actual current origin.
-
-## Razorpay Test Mode and webhook
-
-- Use Razorpay **Test Mode** credentials for Preview. `RAZORPAY_KEY_ID` must start with `rzp_test_`; the runtime rejects a live key ID. Checkout, server verification, and webhook processing use this test-only configuration.
-- Set `RAZORPAY_KEY_SECRET` from the same Test Mode key pair. Do not expose it to browser code.
-- In Razorpay Test Mode, register the webhook URL `https://<staging-preview-host>/api/webhooks/razorpay` and subscribe to the events required by digital purchases, bookings, and subscriptions (at minimum `payment.captured` and `payment.failed`, plus the subscription events enabled by the account flow).
-- Use the webhook signing secret generated for that exact Test Mode webhook as `RAZORPAY_WEBHOOK_SECRET` in Vercel **Preview**. Do not substitute `RAZORPAY_KEY_SECRET`; these are different secrets.
-- Configure the same endpoint path against the Production domain only if required, but keep it in Razorpay Test Mode while the deployed code only accepts `rzp_test_` keys. Do not activate live collection as part of this staging runbook.
-- Missing webhook secret now returns a generic `503 Webhook verification is not configured.`; invalid signatures remain rejected. No secret values are returned to clients.
-
-## Migration history review and staging-only sequence
-
-The checked-out repository contains **37** local migration files. The existing README’s earlier count of 25 is stale. Its migration-registry comparison is a previous audit snapshot, not a current remote inspection. This work did not connect to Supabase or query either project, so remote applied versions and schema state remain **unverified**. Do not assume the migration registry is a complete account of the schema.
-
-The repository’s lexical/timestamp order is:
-
-1. `20261009000000_create_product_files.sql`
-2. `20261011000000_create_orders.sql`
-3. `20261013000000_add_manual_order_creation.sql`
-4. `20261014000000_add_razorpay_payments.sql`
-5. `20261019000000_harden_razorpay_rpc_functions.sql`
-6. `20261025000000_add_secure_download_tokens.sql`
-7. `20261026000000_add_courses.sql`
-8. `20261027000000_link_course_products_and_storage.sql`
-9. `20261027100000_fix_course_payment_and_storage_policies.sql`
-10. `20261028000000_add_course_product_link_creator_policies.sql`
-11. `20261116000000_add_bookings.sql`
-12. `20261117000000_repair_booking_slugs.sql`
-13. `20261117010000_backfill_booking_availability.sql`
-14. `20261117020000_fix_public_booking_validation.sql`
-15. `20261117030000_fix_booking_email_constraint.sql`
-16. `20261118000000_fix_public_booking_email_validation.sql`
-17. `20261118190000_fix_public_booking_token_generation.sql`
-18. `20261119100000_booking_email_notifications.sql`
-19. `20261120120000_customer_booking_requests.sql`
-20. `20261121100000_creator_booking_availability.sql`
-21. `20261125120000_paid_appointment_bookings.sql`
-22. `20261204120000_creator_memberships.sql`
-23. `20261204130000_platform_subscription_foundation.sql`
-24. `20261205110000_configure_platform_subscription_pricing_and_limits.sql`
-25. `20261205140000_platform_subscription_razorpay_test_mode.sql`
-26. `20261209100000_create_ai_studio_generations.sql`
-27. `20261209110000_ai_studio_atomic_usage_limits.sql`
-28. `20261225120000_creator_ai_assistant.sql`
-29. `20261225130000_creator_growth_automation.sql`
-30. `20261225140000_creator_affiliate_marketplace.sql`
-31. `20261225150000_creator_marketplace_collaboration.sql`
-32. `20261225160000_subscription_entitlement_management.sql`
-33. `20261226100000_admin_operations_center.sql`
-34. `20261226110000_communications_center.sql`
-35. `20261227090000_repair_product_files_prerequisite.sql`
-36. `20261227100000_digital_commerce_foundation.sql`
-37. `20261227110000_digital_commerce_security_repair.sql`
-
-This list is an ordering inventory, **not approval to apply all 37**. Historical migrations include repairs/backfills, and the existing README documents mismatch between local history and the remote registry. Before execution, an authorized operator must review the staging database’s actual schema and migration registry against every local file, resolve pre-existing drift without editing historical registry rows, and approve a per-migration plan. Never run `supabase db push`, `supabase db reset`, or a full migration repair for this preparation task.
-
-For an approved, isolated staging run, use only the project’s approved `apply_migration` workflow, one reviewed migration at a time in the listed dependency order. Inspect each migration before applying it, record the exact version and outcome, verify the expected schema/policies/buckets after each step, and stop immediately on any mismatch or SQL error. The final digital-commerce foundation/security migrations (items 35–37) must not be treated as safe to apply until their prerequisite state and current storage policies have been audited. No SQL was executed for this report.
-
-## GitHub pull request ancestry
-
-PR heads and current bases were inspected read-only:
-
-- #27 (`jd-business-intelligence`) is based on `jd-mobile-pwa`.
-- #28 (`jd-digital-commerce`) is based on `jd-business-intelligence`.
-- #29 (`jd-launch-ready`) currently targets `main`.
-- #30 (`jd-commerce-security`) is based on `jd-launch-ready`.
-
-GitHub compare results confirm each successive head is one commit ahead of and contains its predecessor: #27 → #28 → #29 → #30. Therefore the clean stacked base for **PR #29 is PR #28’s `jd-digital-commerce` branch**, not `main`. This is a recommendation only; no PR settings were changed and nothing was merged.
-
-## Staging readiness checklist
-
-- [ ] Dedicated staging Supabase project exists and is separate from Production.
-- [ ] Vercel Preview has only staging Supabase URL/public key/service-role key/JWT secret and Preview-specific optional mail settings.
-- [ ] Vercel Production has its own Production Supabase values; no Preview secrets are shared into Production.
-- [ ] Public keys are limited to publishable/anon; service-role, Razorpay secret, webhook secret, and Resend API key are server-only.
-- [ ] Supabase Auth Site URL and allowed callback URLs match the real staging Preview hostname(s); reset callback is also allowed.
-- [ ] `product-files` is private and its storage policies are verified; `course-files` and `creator-assets` are separately checked as needed.
-- [ ] Preview Razorpay key ID has the `rzp_test_` prefix, matching Test Mode secret is set, and the Test Mode webhook uses `https://<staging-preview-host>/api/webhooks/razorpay` with its own signing secret.
-- [ ] The staging migration audit compares all 37 local files with actual staging schema and migration registry; no full push/reset/repair is used.
-- [ ] Each approved migration is applied individually with `apply_migration`, reviewed in order, and verified before the next.
-- [ ] A test checkout, server-side payment verification, signed webhook delivery, and private download are validated using test data only.
-- [ ] PR #29’s base change is made only by an authorized maintainer after review; this report did not modify GitHub state.
+**Not yet verified as isolated or operational.** The separate Supabase project exists and is active, but Preview Supabase environment separation, schema/migrations, Auth URLs, Storage buckets/policies, webhook match, and end-to-end workflows remain unverified. No deployment or payment was performed.
